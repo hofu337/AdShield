@@ -151,6 +151,13 @@ class Installer(unittest.TestCase):
                     self.assertEqual(output.splitlines()[-1], name)
                     self.assertIn(name, self.manifest)
 
+    def test_legacy_version_label(self):
+        self.check_shell("matches_installed 0.1.0-r2 'AdShield 0.1.0'")
+        self.check_shell("matches_installed 0.1.0-r3 'AdShield 0.1.0-r3'")
+        for wrong in ("0.1.0", "0.1.0-r2", "0.1.0-r4"):
+            self.check_shell(f"matches_installed 0.1.0-r3 'AdShield {wrong}' || die 版本不符",
+                             refusal="版本不符")
+
     def test_firmware_variants(self):
         for version in ("22.03.7", "23.05.6", "24.10.5"):
             output = self.check_shell(version=version, os_id="iStoreOS", missing_arch=True)

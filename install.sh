@@ -107,6 +107,10 @@ installed() {
         apk --no-network list --installed adshield 2>/dev/null | awk '$1~/^adshield-[0-9]/ {print substr($1,10);exit}'
     fi
 }
+matches_installed() {
+    # The r2 package revision is absent from that binary's -version output.
+    [ "$2" = "AdShield $1" ] || { [ "$1" = 0.1.0-r2 ] && [ "$2" = 'AdShield 0.1.0' ]; }
+}
 pkg_name() {
     if [ "$PM" = opkg ]; then printf 'adshield_%s_%s.ipk\n' "$1" "$ARCH"
     else printf 'adshield-%s-%s.apk\n' "$ARCH" "$1"; fi
@@ -511,7 +515,7 @@ prepare() {
     done
     if [ -n "$OLD" ]; then
         valid_version "$OLD" && [ -x "$BIN" ] && [ -x "$INIT" ] || die '现有安装不完整，已停止。'
-        [ "$ACTION" = uninstall ] || [ "$("$BIN" -version)" = "AdShield $OLD" ] || die '现有程序与软件包记录不符，已停止。'
+        [ "$ACTION" = uninstall ] || matches_installed "$OLD" "$("$BIN" -version)" || die '现有程序与软件包记录不符，已停止。'
         say "当前版本：$OLD"
     elif [ -e "$INIT" ] || [ -e "$BIN" ]; then
         die '检测到非包管理器安装的同名程序，已停止。'
