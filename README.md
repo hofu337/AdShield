@@ -3,6 +3,38 @@
 <p align="center">项目署名 · 卢克　｜　v0.1.0-r3 候选版　｜　OpenWrt · DNS 广告过滤</p>
 <p align="center"><a href="https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/AdShield-0.1.0-r3-packages.zip"><b>下载全部安装包</b></a>　·　<a href="docs/install.md">安装与升级</a>　·　<a href="docs/ui.md">使用指南</a>　·　<a href="https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/SHA256SUMS">SHA-256 校验</a></p>
 
+## SSH 一键安装
+
+在路由器上以 **root** 登录 SSH。适用 OpenWrt、iStoreOS 和兼容 Kwrt，需已有 LuCI。**爱快请用[独立旁路安装说明](docs/ikuai.md)**。当前发布的是未签名的 r3 候选包，请先备份并保留管理通道。
+
+**安装 · wget**
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" install)
+```
+
+**安装 · curl**　与上面任选一条。
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && curl -q -fL --proto '=https' --proto-redir '=https' -o "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" install)
+```
+
+安装后进入 **LuCI → 服务 → 广告卫士 AdShield**，或打开命令末尾打印的控制台地址。首次登录请立即改密。脚本不接管 DNS，默认只过滤发到 `127.0.0.1:5354` 的请求。
+
+**升级 · 保留配置**
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" update)
+```
+
+**卸载 · 保留配置**　如果客户端已使用广告卫士，请先切回可用的 DNS。
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" uninstall)
+```
+
+[只检查不安装、curl 升级与卸载、失败回滚](docs/install.md) · [查看安装脚本](install.sh) · [平台与测试范围](docs/ssh-validation.md)
+
 广告卫士在路由器上合并国内外广告规则，默认开启本地自动观察，无需配置 AI。白名单优先。网页管理支持 20 种语言和四个时段的本地壁纸。
 
 ![广告卫士系统首页，展示九个栏目和实时 DNS 统计](images/desktop.jpg)
@@ -24,7 +56,7 @@
 
 ## 选择安装包
 
-用 `opkg print-architecture` 或 `apk --print-arch` 查看架构。只下载与固件匹配的一份包和 [manage.sh](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/manage.sh)。OpenWrt APK 适用于 apk-tools。NanoPi R5S 请先确认固件是否报告 `aarch64_generic`。
+先用 `grep '^DISTRIB_ARCH=' /etc/openwrt_release` 查看固件的软件包架构，再用 `opkg print-architecture` 或 `apk --no-network list --installed libc` 核对。仅看 `apk --print-arch` 可能只能得到 `aarch64` 等处理器类型。只下载与固件匹配的一份包和 [manage.sh](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/manage.sh)。OpenWrt APK 适用于 apk-tools。NanoPi R5S 请先确认固件是否报告 `aarch64_generic`。
 
 | 软件包架构 | OpenWrt 22.03 至 24.10 · opkg | OpenWrt 25.12 · apk |
 |---|---|---|
@@ -51,7 +83,7 @@
 
 - r3 的固定快照合并了 92,046 个唯一域名，消除 424 个跨源重复项。实际数量随订阅更新。详见[名单与观察机制](docs/engine.md)。
 - 已在 OpenWrt 22.03.7、23.05.6 的 x86_64 和 24.10.5、25.12.0 的 x86_64、ARM64 虚拟机通过安装。后两个版本也通过 r2 升级验证。
-- Kwrt、NanoPi R5S 和爱快实机尚未验证。其他架构已进行离线包校验。DNS 无法完整区分同域名正文与广告。截图来自隔离测试环境。
+- iStoreOS 仅做模拟匹配。未做路由器真机测试，包括 Kwrt、NanoPi R5S、ARMv7、MIPS 和爱快设备。其他架构仅做离线校验。DNS 无法完整区分同域名正文与广告。截图来自隔离测试环境。
 - [项目许可](LICENSE) · [第三方许可](licenses/) · [上游 esp32-c3-adblock](https://github.com/M-Abozaid/esp32-c3-adblock/tree/263a907386bedfe6cdbb834227dbc0ce42c6c50c) · [原仓库说明](docs/original-README.md)
 
 ## 开发与复验

@@ -2,15 +2,102 @@
 
 本版为候选构建。安装前保留路由器管理通道和先前软件包。默认账号为 `root`、密码为 `password`，仅属于 AdShield。请在受信任、隔离的局域网进行首次配置并尽快改密。默认 HTTP 不加密，不应直接暴露在访客网络或广域网。可通过管理隧道访问，或在手动启动时指定 `-tls-cert` 和 `-tls-key`。
 
-## OpenWrt 与 Kwrt
+## SSH 自动安装
+
+在可信网络内以 root 使用 SSH。以下命令下载 [main 分支脚本](../install.sh)，下载成功才执行，退出后清理临时文件。脚本会以管理员权限操作本机，运行前可以先下载审阅。所有安装命令都需能访问 GitHub、正确的系统时间和可信 CA。**如果路由器是爱快，请转到[独立部署指南](ikuai.md)。**
+
+| 操作 | 行为 |
+|---|---|
+| `check` | 检测环境、选择版本、下载并核对安装包，不安装、不启停服务 |
+| `install`（默认） | 安装或更新，启用并启动服务，部署 LuCI 管理页 |
+| `update` 或 `upgrade` | 更新已有安装，保留配置，不降级。同版本重新校验下载并刷新管理页 |
+| `uninstall` 或 `remove` | 停止并卸载软件包，删除本脚本管理的 LuCI 文件，保留 `/etc/adshield` 和专用服务账号 |
+
+### 先检查
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" check)
+```
+
+### 使用 wget
+
+安装
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" install)
+```
+
+升级
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" update)
+```
+
+卸载
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" uninstall)
+```
+
+### 使用 curl
+
+安装
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && curl -q -fL --proto '=https' --proto-redir '=https' -o "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" install)
+```
+
+升级
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && curl -q -fL --proto '=https' --proto-redir '=https' -o "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" update)
+```
+
+卸载
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && curl -q -fL --proto '=https' --proto-redir '=https' -o "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" uninstall)
+```
+
+### 可选的脚本校验
+
+以上一键命令会下载 main 分支的最新安装器。若希望固定使用本次测试过的脚本，可执行下面这条命令。它会先核对脚本本身的 SHA-256，再运行 `check` 检测和校验最新兼容安装包。把最后的 `check` 改为 `install` 即可安装。
+
+```sh
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/9e3135d74c1146aee13b1846a41e9df5079201af/install.sh && echo "ab5d919ff8406f1972ce5ed396aadbaa566106a65e68611e439ebf43a0a5f96a  $s" | sha256sum -c - && sh "$s" check)
+```
+
+### 安装条件
+
+- 支持基于 OpenWrt 22.03、23.05、24.10 的 opkg 固件和 25.12 的 apk-tools 3 固件。iStoreOS 和 Kwrt 还需使用兼容的 OpenWrt 发布信息、包数据库与 procd。未知系列、架构矛盾或同时发现两套活动包数据库时停止。详见[测试范围](ssh-validation.md)。
+- 要求常规 OpenWrt BusyBox 工具、`jsonfilter`、`ubus`、`sha256sum`、`netstat`、CA 根证书，以及可用的 curl 或支持 HTTPS 和自定义请求头的 wget。默认需要现有 LuCI 框架。没有 LuCI 时，在安装或升级命令的操作名后追加 `--no-luci`，仅使用独立控制台。不会替你刷新软件源、安装整套 Web 服务器或替换其他插件。
+- 为 r3 预留 `/usr` 至少 16 MiB，`/etc` 至少 2 MiB，`/tmp` 至少 8 MiB 加两倍配置目录大小。已有安装额外预留 6 MiB 临时空间。检查可用内存至少 48 MiB 并另计回滚开销。这些是安装预检值。实际运行还需为订阅、日志和并发查询留余量。
+- 使用最新 100 条 GitHub Release 记录，按 `v主.次.补丁-r修订` 比较版本号，包含标记为预发布的兼容版本。仅使用当前仓库、对应平台且已上传的精确文件名和 SHA256SUMS。脚本核对 GitHub 的附件摘要和下载清单，另固定 r3 清单的 SHA-256。任一次校验失败都会在调用包管理器前退出。SHA-256 用于完整性验证，软件包尚未签名。
+- 通过 curl 下载 Release 原始文件，OpenWrt wget 优先使用 GitHub 附件 API 并在传输失败时重试直链。若被限流，请稍后再试。请勿关闭证书验证。脚本通过包管理器安装本地文件，仅对这次已校验的 OpenWrt APK 允许未签名包。
+
+### 控制台与回滚
+
+安装后刷新 **LuCI → 服务 → 广告卫士 AdShield**。页面展示服务状态和开机启动信息，管理操作在 AdShield 独立控制台中完成。登录使用插件账号。若权限不足，页面会显示无法读取状态。自定义了管理地址或端口时使用安装结果打印的地址。LuCI 菜单与前端分别在 `/usr/share/luci/menu.d/luci-app-adshield.json` 和 `/www/luci-static/resources/view/adshield.js`，同名外部文件会阻止覆盖。
+
+跨版本升级前会预先下载并校验旧版包，再停服务、备份配置。旧版本未公开（如 r2）时，请提前准备对应架构旧包和独立可信摘要，按下面的方式指定，否则脚本会在改动服务前停止。
+
+```sh
+sh install.sh update --rollback-package /tmp/旧包文件名 旧包完整SHA256
+```
+
+安装、服务检查或 LuCI 部署失败时，会尝试移除新装包或恢复旧版本、配置、服务状态及 LuCI 文件。若恢复不完整，终端会打印临时目录位置。目录内可能有口令哈希、令牌和配置，只能由管理员查看。断电或强制终止会中断回滚，重启还会清空临时目录。升级前仍建议离线备份。卸载已安装的版本可直接运行本地保存的 `sh install.sh uninstall`，无需联网，也不会清空配置。
+
+## 手动安装 OpenWrt、iStoreOS 与 Kwrt 软件包
 
 把[只读检测脚本](../checks/inspect.sh)传到设备，进入脚本目录后运行 `sh inspect.sh`，核实实际包管理器与架构。检查剩余空间至少能容纳解压后的二进制、两代规则和私有数据。小闪存设备优先选用外部 DNS 方案。对照 [OpenWrt 24.10.5 的 rockchip 软件包](https://downloads.openwrt.org/releases/24.10.5/targets/rockchip/armv8/packages/) 和 [25.12 架构目录](https://downloads.openwrt.org/releases/25.12.0/packages/) 选择构建。以设备实际架构输出为准。
 
 | 设备环境 | 检查 | 应用包 |
 |---|---|---|
 | 22.03、23.05、24.10 系列或使用 opkg 的 Kwrt | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r3_<架构>.ipk` |
-| 25.12 或使用 apk-tools v3 的兼容系统 | `apk --print-arch` | `packages/openwrt/<架构>/adshield-0.1.0-r3.apk` |
+| 25.12 或使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r3.apk` |
 | 爱快 iKuai | 在另一台 Linux 机器运行 `uname -m` | 仅用 `packages/ikuai/` 下的外部服务 |
+
+同时核对 `grep '^DISTRIB_ARCH=' /etc/openwrt_release` 的结果。`apk --print-arch` 可能只显示处理器类型，不能仅凭 `aarch64` 选包。
 
 本版打包目标为 x86_64、aarch64_generic、aarch64_cortex-a53、aarch64_cortex-a72、aarch64_cortex-a76、arm_cortex-a7_neon-vfpv4、mips_24kc 和 mipsel_24kc。NanoPi R5S 常用的 rockchip/armv8 镜像请先检查是否报告 aarch64_generic。不可强制跨架构安装。ARM64 使用同一份 arm64 v8.0 静态程序和不同的包架构字段。MIPS 使用软浮点。无内核模块，无 Android 或飞牛适配。
 
@@ -42,20 +129,7 @@ logread -e adshield
 
 ## 爱快独立外部服务
 
-本方案在单独的 Linux x86_64 或 aarch64 机器上运行，不在爱快设备安装软件。需要带 DynamicUser 和 StateDirectory 支持的 systemd、iproute2、tar、sha256sum、install。预先规划固定私网 IP 和可信上游，确保本机该地址的 TCP/UDP 53 及 TCP 8088 可用。仅允许受信设备访问，若主机允许不可信网络路由到此地址，先按本地安全策略隔离主机。脚本不修改网络。
-
-```sh
-# 在可信目录核实外层归档 SHA-256，然后按机器架构解包。以下地址仅说明参数位置。
-tar -xzf adshield-ikuai-external-0.1.0-r3-x86_64.tar.gz
-cd adshield-ikuai-external-0.1.0-r3-x86_64
-sudo sh install.sh install 192.168.10.20 192.168.10.1
-systemctl status adshield.service
-journalctl -u adshield.service
-```
-
-第一个地址必须已分配给外部 Linux 主机，第二个是独立上游 IPv4。请确认上游不会将查询转发回来。先在单一客户端测试 `dig @192.168.10.20 example.org`，管理员确认后才可让该设备使用此 DNS。上游地址与本机地址相同会被拒绝。
-
-systemd 使用动态账号和 CAP_NET_BIND_SERVICE，配置位于 /var/lib/adshield。新版本在相应归档目录执行 `sudo sh install.sh upgrade`。升级在 /var/backups/adshield 备份旧程序和私有状态，若启动检查失败尝试回退程序和服务单元。该检查只验证进程状态，不等价于端到端 DNS 验收。退出前恢复测试设备 DNS，执行 `sudo sh install.sh remove`。状态、配置和备份会保留，彻底重装前请人工核实和迁移这些私有文件。
+请使用[爱快旁路服务部署指南](ikuai.md)。不要在爱快或 Linux 旁路主机上运行仓库根目录的安装脚本。
 
 ## 构建与验收边界
 

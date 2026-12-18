@@ -112,6 +112,13 @@ absent() {
         if apk --no-network info -e adshield 2>/dev/null; then exit 14; fi
     elif opkg status adshield | grep -q ' installed$'; then exit 15; fi
 }
+localhost_answer() {
+    echo "Query localhost via $1"
+    nslookup localhost "$1" >reply 2>&1 || { cat reply; return 1; }
+    cat reply
+    # Do not count the resolver's own address as an answer.
+    awk '/^Name:/ {answer=1} answer && /^Address/ && /[[:space:]]127[.]0[.]0[.]1([[:space:]]|$)/ {ok=1} END {exit !ok}' reply
+}
 service_ok() {
     /etc/init.d/adshield enabled
     /etc/init.d/adshield status
@@ -120,8 +127,7 @@ service_ok() {
         i=$((i+1)); test "$i" -lt 18 || exit 16; sleep 1
     done
     netstat -lunt | grep -F '127.0.0.1:5354'
-    nslookup localhost 127.0.0.1:5354 >reply
-    grep -q '127.0.0.1' reply
+    localhost_answer 127.0.0.1:5354
 }
 luci_ok() {
     test -s "$view"
@@ -131,11 +137,34 @@ luci_ok() {
     ubus call rc list '{"name":"adshield"}' || echo 'rc.list unavailable'
     echo 'PASS LuCI menu and served JavaScript'
 }
+resolver_pid() {
+    # pidof also sees transient dnsmasq processes during OpenWrt startup.
+    ubus call service list '{"name":"dnsmasq"}' 2>/dev/null |
+        jsonfilter -q -e '@.dnsmasq.instances.*.pid' 2>/dev/null
+}
+wait_for_resolver() {
+    tries=0
+    while test "$tries" -lt 30; do
+        resolver=$(resolver_pid || :)
+        if test -n "$resolver" && localhost_answer 127.0.0.1; then
+            sleep 2
+            if test "$resolver" = "$(resolver_pid || :)"; then
+                echo "Stock resolver ready, procd PID=$resolver"
+                return 0
+            fi
+        fi
+        tries=$((tries+1))
+        sleep 1
+    done
+    logread -e dnsmasq
+    exit 22
+}
 unmodified() {
     sha256sum -c config.sha
-    test "$(pidof dnsmasq)" = "$resolver"
-    nslookup localhost 127.0.0.1 >reply
-    grep -q '127.0.0.1' reply
+    current_resolver=$(resolver_pid || :)
+    echo "dnsmasq PID before=$resolver after=$current_resolver"
+    test "$current_resolver" = "$resolver" || { logread -e dnsmasq; exit 21; }
+    localhost_answer 127.0.0.1
 }
 digest_state() {
     sha256sum /etc/adshield/admin.json /etc/adshield/secret.key > state.sha
@@ -146,7 +175,8 @@ fail_install() {
     test -f injected
     echo 'Real package manager completed before injected error'
 }
-resolver=$(pidof dnsmasq)
+# Establish that the stock resolver is already answering before installation.
+wait_for_resolver
 sha256sum /etc/config/network /etc/config/dhcp /etc/config/firewall /etc/config/luci /etc/config/uhttpd >config.sha
 absent
 run check
