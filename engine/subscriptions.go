@@ -1,0 +1,490 @@
+// Adapted from the conditional update and validated atomic replacement logic
+// in esp32-c3-adblock, Copyright (c) 2026 zed, MIT. See LICENSE.esp32-c3-adblock.
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const awa = "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/AWAvenue-Ads-Rule.txt"
+const hgz = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt"
+
+type feed struct {
+	ID                     string `json:"id"`
+	Name                   string `json:"name"`
+	URL                    string `json:"url"`
+	Enabled                bool   `json:"enabled"`
+	Count                  int    `json:"count"`
+	Updated                int64  `json:"updated"`
+	Status                 string `json:"status"`
+	ETag, Modified, Digest string `json:",omitempty"`
+	idx                    *index
+	mask                   uint64
+	content                [32]byte
+}
+
+func (f *feed) reset() {
+	*f = feed{ID: f.ID, Name: f.Name, URL: f.URL, Enabled: f.Enabled, Status: "idle"}
+}
+func defaults() []feed {
+	return []feed{
+		{ID: "awa", Name: "AWAvenue 秋风广告规则", URL: awa, Enabled: true, Status: "idle"},
+		{ID: "hagezi", Name: "HaGeZi Multi Light", URL: hgz, Enabled: true, Status: "idle"},
+	}
+}
+
+// Catch spelling variants of the same URL without modifying saved URLs.
+func feedKey(s string) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return s
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".") + path + "?" + u.RawQuery
+}
+func validFeed(name, addr string) bool {
+	if strings.TrimSpace(name) == "" || len(name) > 128 || len(addr) > 2048 || strings.ContainsAny(name+addr, "\r\n\x00") {
+		return false
+	}
+	u, err := url.Parse(addr)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || (u.Port() != "" && u.Port() != "443") || u.Fragment != "" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
+		return public(ip)
+	}
+	return true
+}
+
+var reserved = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2002::/16"),
+}
+
+func public(a netip.Addr) bool {
+	a = a.Unmap()
+	if !a.IsGlobalUnicast() || a.IsPrivate() || a.Zone() != "" || a.Is6() && a.As16()[0]>>5 != 1 {
+		return false
+	}
+	for _, p := range reserved {
+		if p.Contains(a) {
+			return false
+		}
+	}
+	return true
+}
+
+// Resolve and pin to validated addresses on every dial, including redirects.
+var fakeIP = netip.MustParsePrefix("198.18.0.0/15")
+
+// A local DNS proxy in fake-IP mode can map GitHub to the benchmarking
+// range. This exception never applies to custom URLs or a redirected host.
+func allowedDial(url, h string, ip netip.Addr) bool {
+	return public(ip) || ((url == awa || url == hgz) && h == "raw.githubusercontent.com" && fakeIP.Contains(ip.Unmap()))
+}
+func subscriptionDial(url string) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		h, port, err := net.SplitHostPort(addr)
+		if err != nil || port != "443" {
+			return nil, invalid
+		}
+		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", h)
+		if err != nil {
+			return nil, err
+		}
+		d := net.Dialer{Timeout: 5 * time.Second}
+		for _, ip := range ips {
+			if allowedDial(url, h, ip) {
+				c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
+				if err == nil {
+					return c, nil
+				}
+			}
+		}
+		return nil, errors.New("no public address reachable")
+	}
+}
+func (e *Engine) subscriptions() any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	list := make([]feed, 0)
+	p := e.live.Load()
+	for _, f := range p.Feeds {
+		if state := e.progress[f.ID]; state != "" {
+			f.Status = state
+		}
+		if !f.Enabled {
+			f.Status = "disabled"
+		}
+		f.Modified = ""
+		f.Digest = ""
+		f.ETag = ""
+		list = append(list, f)
+	}
+	return map[string]any{"items": list, "uniqueDomains": p.uniqueDomains}
+}
+func (p *policy) find(id string) int {
+	for i, f := range p.Feeds {
+		if f.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+func (e *Engine) subscription(r request) error {
+	e.tx.Lock()
+	defer e.tx.Unlock()
+	p := e.live.Load().clone()
+	i := p.find(r.ID)
+	if i < 0 && !(r.Action == "save" && r.ID == "" && len(p.Feeds) < 16) {
+		return invalid
+	}
+	switch r.Action {
+	case "update":
+		if !p.Feeds[i].Enabled || !e.schedule(r.ID) {
+			return invalid
+		}
+		return nil
+	case "delete":
+		p.Feeds = append(p.Feeds[:i], p.Feeds[i+1:]...)
+	case "save":
+		if !validFeed(r.Name, r.URL) {
+			return invalid
+		}
+		for j, g := range p.Feeds {
+			if j != i && feedKey(g.URL) == feedKey(r.URL) {
+				return invalid
+			}
+		}
+		if i < 0 {
+			r.ID = token()
+			i = len(p.Feeds)
+			p.Feeds = append(p.Feeds, feed{ID: r.ID})
+		}
+		f := &p.Feeds[i]
+		if f.URL != r.URL {
+			// Keep the last validated snapshot active until its replacement
+			// has been downloaded, validated and atomically committed.
+			f.ETag = ""
+			f.Modified = ""
+			f.Status = "idle"
+			f.Updated = 0
+			f.URL = r.URL
+		}
+		f.Enabled = r.Enabled
+		f.Name = r.Name
+	default:
+		return invalid
+	}
+	if err := e.commit(p); err != nil {
+		return err
+	}
+	e.gcFeeds(p)
+	e.mu.Lock()
+	delete(e.progress, r.ID)
+	e.mu.Unlock()
+	if r.Action == "save" && r.Enabled && (p.Feeds[i].idx == nil || p.Feeds[i].Updated == 0) {
+		e.schedule(r.ID)
+	}
+	e.Log("subscription", r.Action+" "+r.ID)
+	return nil
+}
+func (e *Engine) schedule(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.progress[id] == "updating" {
+		return false
+	}
+	select {
+	case e.updates <- id:
+		e.progress[id] = "updating"
+		return true
+	default:
+		return false
+	}
+}
+func (e *Engine) due() {
+	now := time.Now().Unix()
+	for _, f := range e.live.Load().Feeds {
+		if f.Enabled && (f.idx == nil || now-f.Updated >= 86400) {
+			e.schedule(f.ID)
+		}
+	}
+}
+func (e *Engine) refresh() {
+	defer e.wg.Done()
+	ticker := time.NewTimer(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			e.due()
+			ticker.Reset(time.Hour)
+		case id := <-e.updates:
+			err := e.download(id)
+			e.mu.Lock()
+			if err != nil {
+				e.progress[id] = "failed"
+				e.logLocked("error", "subscription "+id+" update failed")
+			} else {
+				delete(e.progress, id)
+			}
+			e.mu.Unlock()
+		}
+	}
+}
+func (e *Engine) limits() (int, int) {
+	if e.low {
+		return 5 << 20, 160000
+	}
+	return 16 << 20, 500000
+}
+func (e *Engine) readFeed(f *feed) ([]string, error) {
+	if f.Digest == "" {
+		f.reset()
+		return nil, nil
+	}
+	hash, err := hex.DecodeString(f.Digest)
+	if err != nil || len(hash) != sha256.Size {
+		return nil, invalid
+	}
+	file, err := os.Open(e.path("feed-" + f.Digest + ".txt"))
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	max, maxRows := e.limits()
+	b, err := io.ReadAll(io.LimitReader(file, int64(max)+1))
+	if err != nil || len(b) > max || fmt.Sprintf("%x", sha256.Sum256(b)) != f.Digest {
+		return nil, invalid
+	}
+	names, err := parseList(string(b), maxRows)
+	if err != nil {
+		return nil, err
+	}
+	// Hash canonical contents without materializing an extra copy of the list.
+	h := sha256.New()
+	var row [254]byte
+	for i, n := range names {
+		k := copy(row[:], n)
+		if i < len(names)-1 {
+			row[k] = '\n'
+			k++
+		}
+		h.Write(row[:k])
+	}
+	h.Sum(f.content[:0])
+	f.Count = len(names)
+	f.Status = "ok"
+	return names, nil
+}
+
+func (e *Engine) download(id string) error {
+	p := e.live.Load()
+	i := p.find(id)
+	if i < 0 || !p.Feeds[i].Enabled {
+		return nil
+	}
+	f := p.Feeds[i]
+	original := f.Digest
+	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{DialContext: subscriptionDial(f.URL), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 32768}, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if f.URL == awa || f.URL == hgz || len(via) > 4 || !validFeed(f.Name, r.URL.String()) {
+			return invalid
+		}
+		return nil
+	}}
+	req, err := http.NewRequestWithContext(e.ctx, "GET", f.URL, nil)
+	if err != nil {
+		return err
+	}
+	if f.idx != nil {
+		if f.ETag != "" {
+			req.Header.Set("If-None-Match", f.ETag)
+		}
+		if f.Modified != "" {
+			req.Header.Set("If-Modified-Since", f.Modified)
+		}
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var normalized []byte
+	if resp.StatusCode == http.StatusOK {
+		max, maxRows := e.limits()
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(max)+1))
+		if err != nil || len(raw) > max {
+			return invalid
+		}
+		names, err := parseList(string(raw), maxRows)
+		if err != nil || len(names) < f.Count/2 || f.URL == awa && len(names) < 100 || f.URL == hgz && len(names) < 10000 {
+			return invalid
+		}
+		normalized = []byte(strings.Join(names, "\n"))
+		if len(normalized) > max {
+			return invalid
+		}
+		f.Digest = fmt.Sprintf("%x", sha256.Sum256(normalized))
+		f.ETag = resp.Header.Get("ETag")
+		f.Modified = resp.Header.Get("Last-Modified")
+		if fingerprint := sha256.Sum256(normalized); f.idx == nil || fingerprint != f.content {
+			f.idx = makeIndex(names)
+			f.mask = 1
+			f.content = fingerprint
+		}
+		f.Count = len(names)
+	} else if resp.StatusCode != http.StatusNotModified || f.idx == nil || (f.ETag == "" && f.Modified == "") {
+		return invalid
+	}
+	f.Status = "ok"
+	f.Updated = time.Now().Unix()
+	e.tx.Lock()
+	defer e.tx.Unlock()
+	p = e.live.Load().clone()
+	i = p.find(id)
+	if i < 0 || p.Feeds[i].URL != f.URL || p.Feeds[i].Digest != original || !p.Feeds[i].Enabled {
+		return nil
+	}
+	_, maxRows := e.limits()
+	n := f.Count
+	for j, other := range p.Feeds {
+		if j != i {
+			n += other.Count
+		}
+	}
+	if n > maxRows*2 {
+		return invalid
+	}
+	if normalized != nil && p.Feeds[i].Digest != f.Digest {
+		if err = writeAtomic(e.path("feed-"+f.Digest+".txt"), normalized); err != nil {
+			return err
+		}
+	}
+	if f.content == p.Feeds[i].content && p.Feeds[i].idx != nil {
+		f.idx, f.mask = p.Feeds[i].idx, p.Feeds[i].mask
+	}
+	f.Name = p.Feeds[i].Name
+	p.Feeds[i] = f
+	p.Updated = f.Updated
+	if err = e.commit(p); err != nil {
+		e.gcFeeds(e.live.Load())
+		return err
+	}
+	e.gcFeeds(p)
+	e.Log("subscription", fmt.Sprintf("%s %d", id, f.Count))
+	return nil
+}
+func (e *Engine) gcFeeds(p *policy) {
+	entries, _ := os.ReadDir(e.dir)
+	for _, entry := range entries {
+		name := entry.Name()
+		if len(name) != 73 || !strings.HasPrefix(name, "feed-") || !strings.HasSuffix(name, ".txt") {
+			continue
+		}
+		key := name[5:69]
+		if _, err := hex.DecodeString(key); err != nil {
+			continue
+		}
+		keep := false
+		for _, f := range p.Feeds {
+			if f.Digest == key {
+				keep = true
+			}
+		}
+		if !keep {
+			_ = os.Remove(filepath.Join(e.dir, name))
+		}
+	}
+}
+
+// Index the union once at source changes. A feed retains a bit in the
+// shared immutable index, so toggling it only changes the active mask.
+// The independent files remain the source of truth for restore/rollback.
+func (p *policy) reindex() {
+	var total, retained int
+	previous := p.enabled
+	p.enabled = 0
+
+	changed := false
+	for i, f := range p.Feeds {
+		if f.idx == nil {
+			continue
+		}
+		bit := uint64(1) << i
+		total += f.Count
+		if f.idx != p.unified || f.mask != bit {
+			changed = true
+		}
+		if f.idx == p.unified {
+			retained++
+		}
+		if !f.Enabled {
+			continue
+		}
+		p.enabled |= bit
+		for j := 0; j < i; j++ {
+			g := p.Feeds[j]
+			if g.Enabled && g.idx != nil && g.content == f.content {
+				// Mirrors with identical normalized domains are one vote.
+				p.enabled &^= bit
+				break
+			}
+		}
+	}
+	if !changed && p.unified != nil && retained == p.unified.feeds {
+		if previous != p.enabled {
+			p.countDomains()
+		}
+		return
+	}
+	merged := &index{rows: make([]item, 0, total)}
+	for i, f := range p.Feeds {
+		if f.idx == nil {
+			continue
+		}
+		for _, v := range f.idx.rows {
+			if f.mask != 0 && (v.hash>>40)&f.mask == 0 {
+				continue
+			}
+			merged.rows = append(merged.rows, item{v.name, v.hash&hashMask | 1<<(40+i)})
+		}
+		merged.feeds++
+		p.Feeds[i].idx = merged
+		p.Feeds[i].mask = 1 << i
+	}
+	merged.finish()
+	p.unified = merged
+	p.countDomains()
+}
+func (p *policy) countDomains() {
+	p.uniqueDomains = 0
+	for _, v := range p.unified.rows {
+		if (v.hash>>40)&p.enabled != 0 {
+			p.uniqueDomains++
+		}
+	}
+}

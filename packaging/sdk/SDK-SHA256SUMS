@@ -1,0 +1,16 @@
+d3e8ea62fc1c12f93a9c808c2ef4c01b6e149ee240bcd5a74d15bebcbc385bdd *openwrt-sdk-24.10.5-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+11c8f56e3f392fb668478bdd059512bfef9119713540066528ce947936db5697 *openwrt-sdk-24.10.5-ath79-generic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+cb5963f0595a64f5d75f552c3a8db6623e90e524bc50b06627c893b2421eba22 *openwrt-sdk-24.10.5-bcm27xx-bcm2711_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+0f0ebebfb3de22bb924ae81ce36403fc694fd503391da99ce7f3ae99e713e0be *openwrt-sdk-24.10.5-bcm27xx-bcm2712_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+a7d43752838bfce6fd785a14180a341c8442ca490e2bed5822e8c6a444ff945e *openwrt-sdk-24.10.5-ipq40xx-generic_gcc-13.3.0_musl_eabi.Linux-x86_64.tar.zst
+0fa98c542ee07f1423ebcdce19aed464bc7f8008ef2cbe83cb723ec694ed8c56 *openwrt-sdk-24.10.5-mediatek-filogic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+f01aa8a0a435567a51ef8c6173f8fea21f034d69fc7995ca0d00e593eacaf279 *openwrt-sdk-24.10.5-ramips-mt7621_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+5ba3db732cb1ad0dc723c9428360c18c03ae346b961ec7102aaf3466501834de *openwrt-sdk-24.10.5-rockchip-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+9f371906ce6d2f95418f69fac06df58bf9df0ffc4abed6206c30f1b547fcfc12 *openwrt-sdk-25.12.0-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+443f301864e2c703427237096772358f4a93ad090e1a9b2ccb780b6bc52d51d1 *openwrt-sdk-25.12.0-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+5002f2dc0ef9eb02520c76551ff1cde848439cbba762617ecc86fc5c939da9dd *openwrt-sdk-25.12.0-bcm27xx-bcm2711_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+52ec08c1a1716de8163b5d4fe9fae81ce2424eb4239686e4d79a1a978fdabc69 *openwrt-sdk-25.12.0-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+146eafed7c0d8e15dfe0324dbf4df081514364099f79afa7459b0873fc95f3c3 *openwrt-sdk-25.12.0-ipq40xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
+7e45a85b4af8af53ff17ca610ad6a7df312568cb52b730f93a21a91899f33139 *openwrt-sdk-25.12.0-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+3549daf11c183241448e965faa2859e26fba1a676a769bfadabba22b65c94696 *openwrt-sdk-25.12.0-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+8775b11b55bbc139af92abf692ea5248dfa364581fa0e97ee79f66ff24ce2c4d *openwrt-sdk-25.12.0-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst

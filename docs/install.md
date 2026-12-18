@@ -56,3 +56,28 @@ journalctl -u adshield.service
 第一个地址必须已分配给外部 Linux 主机，第二个是独立上游 IPv4。请确认上游不会将查询转发回来。先在单一客户端测试 `dig @192.168.10.20 example.org`，管理员确认后才可让该设备使用此 DNS。上游地址与本机地址相同会被拒绝。
 
 systemd 使用动态账号和 CAP_NET_BIND_SERVICE，配置位于 /var/lib/adshield。新版本在相应归档目录执行 `sudo sh install.sh upgrade`。升级在 /var/backups/adshield 备份旧程序和私有状态，若启动检查失败尝试回退程序和服务单元。该检查只验证进程状态，不等价于端到端 DNS 验收。退出前恢复测试设备 DNS，执行 `sudo sh install.sh remove`。状态、配置和备份会保留，彻底重装前请人工核实和迁移这些私有文件。
+
+## 构建与验收边界
+
+本次 r3 候选包由[16 份官方 SDK 的构建流程](sdk.md)生成。22.03.7 和 23.05.6 的 x86_64 虚拟机复用了 24.10.5 SDK 的 IPK。安装、升级和内存测试汇总见[验证摘要](validation.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
+
+项目根目录执行以下命令，需要 Go（版本参见 go.mod）、Python 3.9+、apk-tools 3.x，离线安装验证还需要 OpenWrt opkg 主机工具。Linux 普通用户运行 apk mkpkg 时使用 fakeroot 确保包属主为 root。构建脚本会拒绝错误的架构、权限和元数据。
+
+```sh
+python3 packaging/build.py --formats ipk external
+# 全量构建，OPKG 可指向 opkg-cl 的绝对路径
+fakeroot python3 packaging/build.py --test-install
+```
+
+可通过 `--arches amd64 arm64` 限定目标，或用 `--binaries 路径` 复用 `linux-GOARCH/adshield`。输出默认在 dist。构建在临时目录中逐一比较安装后字节、执行位、卸载以及未归属包的测试数据保留情况。opkg 采用 offline-root，apk 采用独立 root 且禁用安装脚本。此方式不会运行目标架构二进制、修改路由器或验证真实 procd 与 systemd。对外部署前仍需验证目标固件、账户创建、监听冲突、实际联网、升级恢复和长期性能。
+
+### 在 Apple Silicon 上重建主机工具
+
+如 Mac 缺少 apk-tools 与 opkg，可先安装 Xcode Command Line Tools、Go 和 Python 3.9+，再在项目根目录执行下列命令。目录必须尚不存在且路径不含空格。此步骤下载源码并校验 tar.gz 的 SHA-256，主机编译工具仅供本项目打包，不要作为系统包管理器使用。
+
+```sh
+sh packaging/build-tools-macos.sh ./local-tools
+PATH="$PWD/local-tools/bin:$PATH" python3 packaging/build.py --test-install
+```
+
+该脚本采用 [apk-tools 3.0.5](https://github.com/alpinelinux/apk-tools/tree/v3.0.5)，将 mkpkg 生成的属主和组限定为 root，并禁用包内 macOS 扩展属性。打包参数参照 [OpenWrt 25.12 的 package-pack.mk](https://github.com/openwrt/openwrt/blob/openwrt-25.12/include/package-pack.mk)。[opkg-lede](https://github.com/openwrt/opkg-lede/tree/38eccbb1fd694d4798ac1baf88f9ba83d1eac616) 及 [libubox](https://github.com/openwrt/libubox/tree/49056d178f42da98048a5d4c23f83a6f6bc6dd80) 使用 OpenWrt 24.10 分支记录的源码版本。主机工具不打入路由器交付包。可用 ARCHIVE_CACHE 指向预先保存的四份源代码归档目录，BUILD_TOOLS_PREINSTALLED=1 表示直接使用现有 Meson、Ninja 与 CMake 3.x。

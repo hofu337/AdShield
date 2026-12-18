@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>广告卫士 AdShield · 浏览器过滤</title>
+<style>
+body{margin:0;background:#eff6f1;color:#183c30;font:16px/1.6 system-ui}
+main{max-width:550px;margin:5vh auto;padding:32px;background:#fff;border-radius:18px;border:1px solid #d4e7dd}
+h1{font-size:24px;margin:0} p{font-size:14px;color:#496459}
+label{display:block;margin-top:20px;font-weight:600}
+textarea,input{display:block;padding:11px;border:1px solid #b2cfc1;box-sizing:border-box;border-radius:8px;width:100%;font-size:15px}
+button{margin:16px 6px 0 0;background:#076c4b;color:white;border:0;padding:12px;border-radius:9px;font-size:15px;cursor:pointer}
+#stop{background:#f3ece7;color:#93381c}
+output{display:block;color:#07583e;margin-top:15px;white-space:pre-wrap}
+</style>
+<main>
+<h1>广告卫士 AdShield</h1>
+<p>浏览器内容过滤 · 连接仅在本次浏览器会话内有效。关闭浏览器后令牌和规则将失效，网站权限可在扩展设置中撤销。</p>
+<form>
+<label>管理地址<input id="server" required type="url" value="http://127.0.0.1:8088"></label>
+<label>浏览器专用令牌<input type="password" id="token" required maxlength="256" autocomplete="off"></label>
+<label>允许过滤的 HTTPS 网站<textarea id="sites" required rows="4" placeholder="www.example.org"></textarea></label>
+<p>每行一个完整域名。仅向管理地址发送累计命中数。HTTP 无传输加密，仅在可信网络或本地隧道内使用。网站权限按主机授予，可覆盖该主机的其他端口。</p>
+<button>连接并同步</button><button id="sync" type="button">立即同步</button><button id="stop" type="button">停止并撤销授权</button>
+</form>
+<output id="status" role="status"></output>
+</main>
+<script type="module" src="options.js"></script>
+</html>

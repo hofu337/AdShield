@@ -1,0 +1,12 @@
+536df49292c20f7a3edcf9a4da9db4025a69a3a25342ffefebb8176a85af12e6  openwrt-22.03.7-x86-64-generic-ext4-rootfs.img.gz
+2fa4853dbd6222b31f9014c29b59a1cc06620a53fbca2eca00931da77a2f10a5  openwrt-22.03.7-x86-64-generic-kernel.bin
+34ed161650aca0219dee3a90283f6234e21cbdeb17a4cec66c48d6a0021e26fc  openwrt-23.05.6-x86-64-generic-ext4-rootfs.img.gz
+1e29a64350e357da4b665c249ad13ccfd46c108d41aab2a61a617ee98bb9a853  openwrt-23.05.6-x86-64-generic-kernel.bin
+455f771b09cbde824fafc1978f3056c21abd1189e9ba1d70d05db1fafe809b8d  openwrt-24.10.5-armsr-armv8-generic-ext4-rootfs.img.gz
+c3c7276e8cf3108168323523cc58a0c9656e72f59e0014f440be0ab739efc90b  openwrt-24.10.5-armsr-armv8-generic-kernel.bin
+276facc5a3251940399cab9880305afe62c225825e73e093d8c3df090dd3220b  openwrt-24.10.5-x86-64-generic-ext4-rootfs.img.gz
+2453476e27bcc5716e84ece27630c3e494e3d45a4d3240d55b7c3d630d3289c8  openwrt-24.10.5-x86-64-generic-kernel.bin
+4517fab77c438bc0f3f97ff736d706b3c05938e6ca787ae71c4599e97d493cda  openwrt-25.12.0-armsr-armv8-generic-ext4-rootfs.img.gz
+81c8259a43c5559d4509238d9aa03d9af2b049069ee61ef28326920ac21f7e0f  openwrt-25.12.0-armsr-armv8-generic-kernel.bin
+7c92eef202ce72af69376c4e5182e1e17ed335c21c3fe61be6a79b8da7d876a5  openwrt-25.12.0-x86-64-generic-ext4-rootfs.img.gz
+3e3062c5497c5f81b394ae173e876166a09ccd8c401c26ba7331a71f2b3e15b3  openwrt-25.12.0-x86-64-generic-kernel.bin

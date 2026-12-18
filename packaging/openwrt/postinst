@@ -1,0 +1,21 @@
+#!/bin/sh
+[ -z "${IPKG_INSTROOT:-}" ] || exit 0
+. /lib/functions.sh
+[ ! -L /etc/adshield ] || exit 1
+if [ -e /etc/adshield ] && ! user_exists adshield; then
+    echo "Unmanaged /etc/adshield exists, refusing to change ownership" >&2
+    exit 1
+fi
+gid="$(group_add_next adshield)"
+case "$gid" in ''|0|*[!0-9]*) exit 1 ;; esac
+user_exists adshield || user_add adshield '' "$gid" 'AdShield DNS' /etc/adshield /bin/false || exit 1
+awk -F: -v gid="$gid" '$1=="adshield" && $3>0 && $4==gid && $6=="/etc/adshield" && $7=="/bin/false" {safe=1} END{exit !safe}' /etc/passwd || exit 1
+mkdir -p /etc/adshield && chmod 0700 /etc/adshield && chown adshield:adshield /etc/adshield || exit 1
+if [ "${PKG_UPGRADE:-0}" != 1 ] || /etc/init.d/adshield enabled; then
+    /etc/init.d/adshield enable || exit 1
+    if /etc/init.d/adshield running >/dev/null 2>&1; then
+        /etc/init.d/adshield restart
+    else
+        /etc/init.d/adshield start
+    fi
+fi

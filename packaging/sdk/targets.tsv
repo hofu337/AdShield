@@ -1,0 +1,16 @@
+24.10.5	24.10.5	x86/64	x86_64	openwrt-sdk-24.10.5-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+24.10.5-ath79-generic	24.10.5	ath79/generic	mips_24kc	openwrt-sdk-24.10.5-ath79-generic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+24.10.5-bcm27xx-bcm2711	24.10.5	bcm27xx/bcm2711	aarch64_cortex-a72	openwrt-sdk-24.10.5-bcm27xx-bcm2711_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+24.10.5-bcm27xx-bcm2712	24.10.5	bcm27xx/bcm2712	aarch64_cortex-a76	openwrt-sdk-24.10.5-bcm27xx-bcm2712_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+24.10.5-ipq40xx-generic	24.10.5	ipq40xx/generic	arm_cortex-a7_neon-vfpv4	openwrt-sdk-24.10.5-ipq40xx-generic_gcc-13.3.0_musl_eabi.Linux-x86_64.tar.zst
+24.10.5-mediatek-filogic	24.10.5	mediatek/filogic	aarch64_cortex-a53	openwrt-sdk-24.10.5-mediatek-filogic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+24.10.5-ramips-mt7621	24.10.5	ramips/mt7621	mipsel_24kc	openwrt-sdk-24.10.5-ramips-mt7621_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+24.10.5-rockchip	24.10.5	rockchip/armv8	aarch64_generic	openwrt-sdk-24.10.5-rockchip-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+25.12.0	25.12.0	x86/64	x86_64	openwrt-sdk-25.12.0-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+25.12.0-ath79-generic	25.12.0	ath79/generic	mips_24kc	openwrt-sdk-25.12.0-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+25.12.0-bcm27xx-bcm2711	25.12.0	bcm27xx/bcm2711	aarch64_cortex-a72	openwrt-sdk-25.12.0-bcm27xx-bcm2711_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+25.12.0-bcm27xx-bcm2712	25.12.0	bcm27xx/bcm2712	aarch64_cortex-a76	openwrt-sdk-25.12.0-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+25.12.0-ipq40xx-generic	25.12.0	ipq40xx/generic	arm_cortex-a7_neon-vfpv4	openwrt-sdk-25.12.0-ipq40xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
+25.12.0-mediatek-filogic	25.12.0	mediatek/filogic	aarch64_cortex-a53	openwrt-sdk-25.12.0-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+25.12.0-ramips-mt7621	25.12.0	ramips/mt7621	mipsel_24kc	openwrt-sdk-25.12.0-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+25.12.0-rockchip	25.12.0	rockchip/armv8	aarch64_generic	openwrt-sdk-25.12.0-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst

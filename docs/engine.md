@@ -50,3 +50,28 @@ DNS 只判断主机名。共享域名、加密 DNS 直连、应用内嵌资源�
 最多 16 个来源，手动和观察规则合计上限 50000 条，每次批量添加上限 10000 条，并受管理接口请求体大小限制。实时趋势按五秒记录五分钟，小时聚合保留 720 小时，24 小时图按小时展示，7 天图按四小时，30 天图按 24 小时。总量、规则命中和小时聚合每十五分钟及正常退出时保存，异常掉电可能丢失最近一个周期。设备超过上限时淘汰最早活动的设备趋势，全局总量保留。请求日志仅驻留内存并按设置循环覆盖。
 
 地区筛选依据域名国家或地区后缀粗分，中国域名使用 .cn 和中文中国域后缀，国外仅统计代码显式列举的其他国家后缀，其余为未分类。它无法确认广告商或服务器的真实地理位置。浏览器只上报数量，归入未分类，与 DNS 计数分开。
+
+## 上游代码与验证
+
+移植自 [M-Abozaid/esp32-c3-adblock 263a907](https://github.com/M-Abozaid/esp32-c3-adblock/tree/263a907386bedfe6cdbb834227dbc0ce42c6c50c)，保留 [MIT 许可及原版权](../engine/LICENSE.esp32-c3-adblock)。
+
+| 上游逻辑 | Go 实现及变化 |
+| --- | --- |
+| src/main.cpp 中的 fnv40、buildFlashIndex、inFlash、isBlockedHash | index.go 保留 40 位 FNV-1a 与二分索引，改用 1024 个完整范围和 256 槽原子缓存。哈希一致后再核对原始域名，避免冲突导致误拦截。 |
+| tools/build_blocklist.py、tools/test_build_blocklist.py | index.go、index_test.go 移植 hosts、域名和 AdGuard 子集解析、去重、例外与元素误转换回归测试。保留 www，不将精确域名自动扩展至父域。 |
+| 自定义规则、父域遍历、应答构造和转发 | engine.go、dns.go 实现规则持久化和显式父域策略，使用 miekg/dns 解析协议，随机上游查询 ID 并核对应答问题，增加 TCP、IPv6 与截断重试。 |
+| 客户端计数、暂停、设备控制、远程更新和交换 | stats.go、engine.go、subscriptions.go 提供设备趋势、可到期的全局或单机暂停及原子更新。为保护正常网络，设备控制仅旁路过滤，没有禁止客户端联网的功能。 |
+
+[碰撞回归](../engine/index_test.go)同时覆盖人为指定同一哈希和两个实际产生相同 40 位哈希的测试域名，分别验证单条、双条、缓存与白名单决策。
+
+没有引入 Wi-Fi、GPIO、Flash 分区、Arduino、固件 OTA 或配网门户。原版仅有五字节哈希的二进制表无法反查原域名，不能直接导入。请导入对应的域名源文件。
+
+在项目根目录执行以下命令。实时联网验证会实际请求两个默认来源，其余测试不会主动下载规则。若系统限制回环套接字，TestLoopback 将明确跳过。
+
+```sh
+go test -race -count=1 -v ./engine
+go test -run '^$' -bench=. -benchmem ./engine
+ADSHIELD_ALLOW_HTTP=1 go test -run TestLiveHTTPS -count=1 -v -timeout 180s ./engine
+```
+
+将两个原始列表分别命名为 awa.txt 和 hgz.txt，设置 ADSHIELD_LIST_DIR 为它们所在的绝对路径，再执行 `go test -run TestDefaultLists -count=1 -v ./engine` 可复验每个有效条目的命中。BenchmarkLookup100K 仅衡量给定域名的策略查找，不包括套接字、协议解析、日志、存储或上游延时。

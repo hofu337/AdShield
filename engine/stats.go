@@ -1,0 +1,293 @@
+package engine
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+type entry struct {
+	Time     int64  `json:"time"`
+	Category string `json:"category"`
+	Message  string `json:"message"`
+}
+type counters struct {
+	Total, Today, Requests, Browser uint64
+	Day                             string
+	Hits                            map[string]uint64
+}
+type counts struct{ DNS, Browser, Observed uint32 }
+type bucket struct {
+	Time    int64
+	Regions [3]counts
+}
+type series struct {
+	Live  [60]bucket
+	Hours [720]bucket
+	Last  int64
+}
+type point struct {
+	Time     int64  `json:"time"`
+	DNS      uint64 `json:"dns"`
+	Browser  uint64 `json:"browser"`
+	Observed uint64 `json:"observed"`
+}
+type persisted struct {
+	Stats   counters
+	History map[string][]bucket
+}
+
+func (e *Engine) restoreStats() {
+	var state persisted
+	if b, err := os.ReadFile(e.path("totals.json")); err == nil {
+		if json.Unmarshal(b, &state) == nil {
+			e.stats = state.Stats
+			now := time.Now().Unix()
+			for ip, rows := range state.History {
+				if !validIP(ip) || len(e.history) > 128 {
+					continue
+				}
+				s := &series{}
+				for _, b := range rows {
+					if b.Time <= 0 || b.Time > now || b.Time <= now-720*3600 {
+						continue
+					}
+					s.Hours[b.Time/3600%720] = b
+					s.Last = max(s.Last, b.Time)
+				}
+				e.history[ip] = s
+			}
+		} else {
+			e.Log("error", "invalid totals file")
+		}
+	}
+	if e.stats.Hits == nil {
+		e.stats.Hits = map[string]uint64{}
+	}
+}
+func (e *Engine) saveStats() {
+	e.mu.Lock()
+	p := e.live.Load()
+	current := map[string]uint64{}
+	for _, rs := range []map[string]Rule{p.White, p.Black} {
+		for _, r := range rs {
+			key := r.Batch + " " + r.Domain
+			if hits := e.stats.Hits[key]; hits != 0 {
+				current[key] = hits
+			}
+		}
+	}
+	e.stats.Hits = current
+	state := persisted{Stats: e.stats, History: map[string][]bucket{}}
+	state.Stats.Hits = map[string]uint64{}
+	for k, v := range current {
+		state.Stats.Hits[k] = v
+	}
+	now := time.Now().Unix()
+	for ip, s := range e.history {
+		for _, b := range s.Hours {
+			if b.Time > now-720*3600 {
+				state.History[ip] = append(state.History[ip], b)
+			}
+		}
+	}
+	e.mu.Unlock()
+	b, err := json.Marshal(state)
+	if err != nil || writeAtomic(e.path("totals.json"), b) != nil {
+		e.Log("error", "cannot write totals")
+	}
+}
+func (e *Engine) logLocked(category, msg string) {
+	if len(msg) > 512 {
+		msg = msg[:512]
+	}
+	row := entry{time.Now().Unix(), category, msg}
+	if len(e.log) < e.limit {
+		e.log = append(e.log, row)
+		return
+	}
+	e.log[e.next] = row
+	e.next = (e.next + 1) % e.limit
+}
+func (e *Engine) Log(category, msg string) { e.mu.Lock(); e.logLocked(category, msg); e.mu.Unlock() }
+func (e *Engine) logsLocked(r request) []entry {
+	rows := []entry{}
+	search := strings.ToLower(r.Search)
+	for i := len(e.log) - 1; i >= 0; i-- {
+		row := e.log[(i+e.next)%len(e.log)]
+		if (r.Category == "" || r.Category == row.Category) && strings.Contains(strings.ToLower(row.Message), search) {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+func (e *Engine) summary() any {
+	p := e.live.Load()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	b := e.observe
+	b.Auto = p.Auto
+	b.Device = p.Device
+	b.Domains = slices.Clone(b.Domains)
+	today := e.stats.Today
+	if time.Now().Format(time.DateOnly) != e.stats.Day {
+		today = 0
+	}
+	ips := []string{}
+	for ip := range e.history {
+		if ip != "" {
+			ips = append(ips, ip)
+		}
+	}
+	slices.Sort(ips)
+	return map[string]any{"total": e.stats.Total, "requests": e.stats.Requests, "today": today, "browser": e.stats.Browser, "black": len(p.Black), "white": len(p.White), "subscriptions": len(p.Feeds), "updated": p.Updated, "devices": ips, "pauses": e.activePauses(time.Now().Unix()), "observe": b}
+}
+func region(n string) string {
+	suffix := n[strings.LastIndexByte(n, '.')+1:]
+	switch suffix {
+	case "cn", "xn--fiqs8s", "xn--fiqz9s":
+		return "cn"
+	case "us", "jp", "de", "fr", "ca", "au", "kr", "uk", "ru", "sg", "br", "in", "it", "nl", "es", "nz", "pl", "ch", "se", "dk", "no", "fi", "za", "at", "be", "mx":
+		return "foreign"
+	default:
+		return "unknown"
+	}
+}
+func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, failed bool) {
+	now := t.Unix()
+	day := t.Format(time.DateOnly)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if day != e.stats.Day {
+		e.stats.Day = day
+		e.stats.Today = 0
+	}
+	e.stats.Requests++
+	if d.hit != "" {
+		e.stats.Hits[d.hit]++
+	}
+	blocked, observed := 0, 0
+	if d.block {
+		e.stats.Total++
+		e.stats.Today++
+		blocked = 1
+		e.logLocked("block", ip+" "+n)
+	} else if failed {
+		e.logLocked("error", "dns "+ip+" "+n)
+	} else {
+		e.logLocked("dns", ip+" "+n)
+	}
+	if filtered && !failed {
+		observed = e.capture(now, ip, n, d)
+	}
+	e.record(now, ip, region(n), blocked, 0, observed)
+}
+func (e *Engine) record(now int64, ip, where string, dns, web, observed int) {
+	i := 2
+	if where == "cn" {
+		i = 0
+	} else if where == "foreign" {
+		i = 1
+	}
+	for _, key := range []string{"", ip} {
+		s := e.history[key]
+		if s == nil {
+			limit := 128
+			if e.low {
+				limit = 32
+			}
+			if len(e.history) >= limit+1 {
+				oldest := ""
+				for d, row := range e.history {
+					if d != "" && (oldest == "" || row.Last < e.history[oldest].Last) {
+						oldest = d
+					}
+				}
+				delete(e.history, oldest)
+			}
+			s = &series{}
+			e.history[key] = s
+		}
+		s.Last = now
+		if dns != 0 || web != 0 || observed != 0 {
+			update := func(b *bucket, start int64) {
+				if b.Time != start {
+					*b = bucket{Time: start}
+				}
+				c := &b.Regions[i]
+				c.DNS += uint32(dns)
+				c.Browser += uint32(web)
+				c.Observed += uint32(observed)
+			}
+			update(&s.Live[now/5%60], now/5*5)
+			update(&s.Hours[now/3600%720], now/3600*3600)
+		}
+		if ip == "" {
+			break
+		}
+	}
+}
+func (e *Engine) trend(r request) (any, error) {
+	if !validIP(r.Device) {
+		return nil, invalid
+	}
+	step, n := int64(5), 60
+	switch r.Period {
+	case "live", "":
+	case "24h":
+		step, n = 3600, 24
+	case "7d":
+		step, n = 3600*4, 42
+	case "30d":
+		step, n = 3600*24, 30
+	default:
+		return nil, invalid
+	}
+	start, end := 0, 3
+	switch r.Region {
+	case "all", "":
+	case "cn":
+		start, end = 0, 1
+	case "foreign":
+		start, end = 1, 2
+	case "unknown":
+		start, end = 2, 3
+	default:
+		return nil, invalid
+	}
+	points := make([]point, n)
+	now := time.Now().Unix()
+	dur := int64(3600)
+	if step == 5 {
+		dur = step
+	}
+	first := now/dur*dur + dur - int64(n)*step
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.history[r.Device]
+	for i := range points {
+		p := &points[i]
+		p.Time = first + int64(i)*step
+		if s == nil {
+			continue
+		}
+		for t := p.Time; t < p.Time+step; t += dur {
+			b := &s.Hours[t/3600%720]
+			if step == 5 {
+				b = &s.Live[t/5%60]
+			}
+			if b.Time != t {
+				continue
+			}
+			for j := start; j < end; j++ {
+				x := b.Regions[j]
+				p.DNS += uint64(x.DNS)
+				p.Browser += uint64(x.Browser)
+				p.Observed += uint64(x.Observed)
+			}
+		}
+	}
+	return map[string]any{"points": points}, nil
+}

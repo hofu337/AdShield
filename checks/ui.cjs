@@ -1,0 +1,70 @@
+// Local end-to-end DOM checks. Use a fresh disposable loopback instance only.
+const {JSDOM,VirtualConsole}=require('jsdom')
+const {createCanvas}=require('@napi-rs/canvas')
+const assert=require('node:assert/strict')
+const port=+process.argv[2]
+assert(Number.isInteger(port)&&port>1024&&port<65536)
+const origin='http://127.0.0.1:'+port
+const sleep=ms=>new Promise(res=>setTimeout(res,ms))
+async function test(){
+ const errs=[], vc=new VirtualConsole()
+ vc.on('jsdomError', e=>errs.push(e.message))
+ let cookie='',count=0
+ const dom=await JSDOM.fromURL(origin+'/',{runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){
+  w.AbortSignal=AbortSignal
+  w.fetch=async(path,init={})=>{
+   const url=new URL(path,origin)
+   assert.equal(url.origin,origin)
+   const r=await fetch(url,{...init,headers:{...init.headers,'Origin':origin,'Cookie':cookie}})
+   if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0]
+   if(!r.ok&&!(r.status===401&&path==='/api/session'))errs.push(path+' '+r.status)
+   count++
+   return r
+  }
+  w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{}
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+  w.HTMLDialogElement.prototype.close=function(){this.open=false}
+  const proto=w.HTMLCanvasElement.prototype
+  Object.defineProperties(proto,{clientWidth:{get:()=>800},clientHeight:{get:()=>220}})
+  proto.getContext=function(){return createCanvas(800,220).getContext('2d')}
+  w.TextEncoder=TextEncoder
+ }})
+ const w=dom.window,d=w.document,q=s=>d.querySelector(s)
+ async function until(f){
+  for(let i=0;i<200;i++){if(f())return;await sleep(25)}
+  throw Error('Timeout '+f+' '+errs.join(',')+' '+q('main').textContent.slice(0,400))
+ }
+ try{
+  await until(()=>q('#login'))
+  q('[data-action=language]').click()
+  const codes=Array.from(d.querySelectorAll('[data-action=lang]'),x=>x.dataset.id)
+  assert.equal(codes.length,20)
+  for(const c of codes.concat(['zh-Hans'])){
+   if(!q('.menu'))q('[data-action=language]').click()
+   q('[data-action=lang][data-id="'+c+'"]').click()
+   await until(()=>d.documentElement.lang===c)
+   if(c==='ar')assert.equal(d.documentElement.dir,'rtl')
+   await sleep(25)
+  }
+  console.log('PASS 20 downloaded language resources, locale switches and Arabic document direction')
+  q('input[name=password]').value='password'
+  q('#login [type=submit]').click()
+  await until(()=>q('nav a')&&q('canvas'))
+  const routes=Array.from(d.querySelectorAll('nav a'),x=>x.hash.slice(1))
+  assert.deepEqual(routes,['home','trend','observe','black','white','subscriptions','ai','network','logs'])
+  for(const route of [...routes,'settings','password']){
+   if(['settings','password'].includes(route))q('[data-action=user]').click()
+   q('a[href="#'+route+'"]').click()
+   await until(()=>w.location.hash==='#'+route)
+   await sleep(90)
+   assert(!q('#main #err:not([hidden])'),route+' '+q('#main').textContent.slice(-120))
+   assert(q('#main').textContent.trim().length>=8,route)
+   console.log('PASS',route)
+  }
+  q('[data-action=user]').click();q('[data-action=logout]').click()
+  await until(()=>q('#login'))
+  console.log('PASS logout. HTTP requests',count)
+  assert.deepEqual(errs,[])
+ }finally{w.close()}
+}
+test().catch(e=>{console.error(e);process.exitCode=1})

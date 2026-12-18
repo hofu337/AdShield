@@ -1,0 +1,8 @@
+#!/bin/sh
+[ -z "${IPKG_INSTROOT:-}" ] || exit 0
+[ -x /etc/init.d/adshield ] || exit 0
+/etc/init.d/adshield stop || :
+if [ "${PKG_UPGRADE:-0}" != 1 ] && [ "${1:-}" != upgrade ]; then
+    /etc/init.d/adshield disable || :
+fi
+exit 0

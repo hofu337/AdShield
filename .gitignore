@@ -1,0 +1,10 @@
+# Local runtime state and build artifacts
+/private/
+/adshield
+/packages/
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+/state/
+/dist/

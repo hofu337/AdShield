@@ -1,0 +1,298 @@
+// DNS forwarding, sinkhole and per-client accounting ported from
+// esp32-c3-adblock, Copyright (c) 2026 zed, MIT. See LICENSE.esp32-c3-adblock.
+package engine
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/miekg/dns"
+	"golang.org/x/net/netutil"
+	"golang.org/x/net/publicsuffix"
+)
+
+func (e *Engine) Start(listen string) error {
+	addr, err := netip.ParseAddrPort(listen)
+	if err != nil || listen == e.upstream.Load().(string) || len(e.servers) != 0 || e.ctx.Err() != nil || !local(addr.Addr()) {
+		return invalid
+	}
+	tcp, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	udp, err := net.ListenPacket("udp", tcp.Addr().String())
+	if err != nil {
+		tcp.Close()
+		return err
+	}
+	e.servers = []*dns.Server{
+		{Handler: e, Net: "udp", PacketConn: udp, UDPSize: 4096},
+		{Handler: e, Net: "tcp", Listener: netutil.LimitListener(tcp, cap(e.slots)), ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
+	}
+	for _, srv := range e.servers {
+		started := make(chan error, 2)
+		srv.NotifyStartedFunc = func() { e.serving.Add(1); started <- nil }
+		e.wg.Add(1)
+		go func() {
+			defer e.wg.Done()
+			err := srv.ActivateAndServe()
+			if err != nil {
+				e.Log("error", "dns "+srv.Net+" listener stopped")
+			}
+			started <- err
+			e.serving.Add(-1)
+		}()
+		if err = <-started; err != nil {
+			_ = udp.Close()
+			_ = tcp.Close()
+			return err
+		}
+	}
+	e.Log("system", "dns "+tcp.Addr().String())
+	return nil
+}
+
+func local(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+}
+
+func blocked(q *dns.Msg) *dns.Msg {
+	m := new(dns.Msg).SetReply(q)
+	m.RecursionAvailable = true
+	question := q.Question[0]
+	h := dns.RR_Header{Name: question.Name, Rrtype: question.Qtype, Class: dns.ClassINET, Ttl: 30}
+	switch question.Qtype {
+	case dns.TypeA:
+		m.Answer = []dns.RR{&dns.A{Hdr: h, A: net.IPv4zero}}
+	case dns.TypeAAAA:
+		m.Answer = []dns.RR{&dns.AAAA{Hdr: h, AAAA: net.IPv6zero}}
+	}
+	return m
+}
+
+// Each request owns a connected socket. Use a fresh ID on the wire and
+// verify the complete question before restoring the client ID.
+func (e *Engine) forward(q *dns.Msg, tcp bool) *dns.Msg {
+	addr := e.upstream.Load().(string)
+	ctx, cancel := context.WithTimeout(e.ctx, 4*time.Second)
+	defer cancel()
+	copyQ := q.Copy()
+	copyQ.Id = dns.Id()
+	c := dns.Client{Net: "udp", Timeout: 2 * time.Second, UDPSize: 4096}
+	if tcp {
+		c.Net = "tcp"
+	}
+	for {
+		m, _, err := c.ExchangeContext(ctx, copyQ, addr)
+		if err != nil || !m.Response || m.Opcode != dns.OpcodeQuery || m.Id != copyQ.Id || len(m.Question) != 1 {
+			return nil
+		}
+		a, b := q.Question[0], m.Question[0]
+		if a.Qtype != b.Qtype || a.Qclass != b.Qclass || !strings.EqualFold(a.Name, b.Name) {
+			return nil
+		}
+		if m.Truncated && c.Net == "udp" {
+			c.Net = "tcp"
+			continue
+		}
+		m.Id = q.Id
+		return m
+	}
+}
+func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
+	client, err := netip.ParseAddrPort(w.RemoteAddr().String())
+	if err != nil || !local(client.Addr()) {
+		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeRefused))
+		return
+	}
+	if len(q.Question) != 1 || q.Opcode != dns.OpcodeQuery || q.Response || q.Question[0].Qclass != dns.ClassINET || q.Question[0].Qtype == dns.TypeAXFR || q.Question[0].Qtype == dns.TypeIXFR || q.IsTsig() != nil {
+		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeRefused))
+		return
+	}
+	select {
+	case e.slots <- struct{}{}:
+		defer func() { <-e.slots }()
+	default:
+		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeServerFailure))
+		return
+	}
+	name := host(q.Question[0].Name)
+	ip := client.Addr().Unmap().String()
+	now := time.Now()
+	filtered := e.filterClient(ip, client.Addr().IsLoopback(), now.Unix())
+	result := decision{}
+	if name != "" && filtered {
+		result = e.live.Load().decide(name, now.Unix())
+	}
+	tcp := w.RemoteAddr().Network() == "tcp"
+	var reply *dns.Msg
+	if result.block {
+		reply = blocked(q)
+	} else {
+		reply = e.forward(q, tcp)
+	}
+	failure := reply == nil
+	if failure {
+		reply = new(dns.Msg).SetRcode(q, dns.RcodeServerFailure)
+	}
+	if !tcp {
+		size := 512
+		if opt := q.IsEdns0(); opt != nil {
+			size = min(1232, max(size, int(opt.UDPSize())))
+		}
+		reply.Truncate(size)
+	}
+	if err := w.WriteMsg(reply); err != nil {
+		failure = true
+	}
+	// A protected name bypasses automatic blocking immediately. Only a
+	// positive address answer may qualify it for persistent allow-listing.
+	if result.protected && !positiveAddress(reply) {
+		filtered = false
+	}
+	e.account(now, ip, name, filtered, result, failure)
+}
+
+func positiveAddress(m *dns.Msg) bool {
+	if m.Rcode != dns.RcodeSuccess || m.Truncated || len(m.Question) != 1 {
+		return false
+	}
+	q := m.Question[0]
+	if q.Qtype != dns.TypeA && q.Qtype != dns.TypeAAAA {
+		return false
+	}
+	name := q.Name
+	for depth := 0; depth < 10; depth++ {
+		target := ""
+		for _, rr := range m.Answer {
+			if rr.Header().Class != dns.ClassINET || !strings.EqualFold(name, rr.Header().Name) {
+				continue
+			}
+			switch v := rr.(type) {
+			case *dns.CNAME:
+				target = v.Target
+			case *dns.A:
+				if q.Qtype == dns.TypeA && v.A.IsGlobalUnicast() && !v.A.IsPrivate() {
+					return true
+				}
+			case *dns.AAAA:
+				if q.Qtype == dns.TypeAAAA && v.AAAA.IsGlobalUnicast() && !v.AAAA.IsPrivate() {
+					return true
+				}
+			}
+		}
+		if target == "" {
+			break
+		}
+		name = target
+	}
+	return false
+}
+
+type decision struct {
+	block      bool
+	hit        string
+	protected  bool
+	subscribed bool
+	trusted    bool
+}
+
+// Exact, reviewable first-party endpoints for secure login, payments,
+// updates, challenge and connectivity checks. No wildcard auto-allow.
+var protected = map[string]bool{
+	"accounts.google.com": true, "login.microsoftonline.com": true, "login.live.com": true,
+	"appleid.apple.com": true, "account.apple.com": true, "idmsa.apple.com": true,
+	"challenges.cloudflare.com": true, "www.recaptcha.net": true, "captcha.gtimg.com": true,
+	"passport.bilibili.com": true, "passport.baidu.com": true, "login.taobao.com": true,
+	"passport.jd.com": true, "open.weixin.qq.com": true, "login.weixin.qq.com": true,
+	"auth.openai.com": true,
+	"open.alipay.com": true, "cashier.alipay.com": true, "pay.weixin.qq.com": true, "www.paypal.com": true,
+	"download.windowsupdate.com": true, "update.microsoft.com": true, "swscan.apple.com": true,
+	"downloads.openwrt.org": true, "github.com": true, "raw.githubusercontent.com": true,
+	"captive.apple.com": true, "www.msftconnecttest.com": true, "connectivitycheck.gstatic.com": true,
+	"www.apple.com": true, "www.microsoft.com": true, "www.baidu.com": true, "www.google.com": true,
+	"www.youtube.com": true, "www.bilibili.com": true, "www.taobao.com": true, "www.jd.com": true,
+}
+
+func sensitive(n string) bool {
+	for part := range strings.SplitSeq(n, ".") {
+		switch part {
+		case "login", "auth", "oauth", "passport", "sso", "account", "accounts", "captcha", "recaptcha", "verify", "payment", "pay", "checkout", "cashier", "shop", "cart", "static", "cdn", "update", "updates", "download", "downloads", "media", "image", "images", "img", "audio", "video", "stream", "vod", "www":
+			return true
+		}
+	}
+	return false
+}
+func adLabel(n string) bool {
+	first, _, _ := strings.Cut(n, ".")
+	switch first {
+	case "ad", "ads", "adsense", "adserver", "adservice", "doubleclick", "adtrack", "advertising", "adclick", "admob", "adsdk", "adservices":
+		return true
+	}
+	return strings.HasPrefix(first, "ads-") || strings.HasPrefix(first, "ad-")
+}
+
+// These labels require a live exact subscription match. Do not reuse
+// them to broaden the set of names eligible for remote model requests.
+func dedicatedAdHost(n string) bool {
+	first, rest, _ := strings.Cut(n, ".")
+	head, _, _ := strings.Cut(first, "-")
+	// Only subdomains qualify. In ad4.com.cn the tail is a public
+	// suffix, so the label belongs to the site's apex.
+	if !strings.HasPrefix(head, "ad") && head != "guanggao" {
+		return false
+	}
+	suffix, _ := publicsuffix.PublicSuffix(rest)
+	if rest == suffix {
+		return false
+	}
+	switch head {
+	case "guanggao", "adapi", "adcdn", "adscdn", "adlog", "adreq", "adpush", "adx", "adxlog", "adxserver", "adexchange", "adnetwork", "adserving", "advert", "adverts", "adserver", "adservers", "advertiser", "adclicks", "adtracker", "adunit", "adslot", "adtech", "adsdk", "adservice", "adservices":
+		return true
+	}
+	for _, prefix := range []string{"ads", "ad", "adserver"} {
+		digits, ok := strings.CutPrefix(head, prefix)
+		if ok && len(digits) > 0 && len(digits) <= 3 && strings.Trim(digits, "0123456789") == "" {
+			return true
+		}
+	}
+	return false
+}
+func (p *policy) decide(n string, now int64) decision {
+	// Scan every applicable allow exception before any deny, preserving
+	// the upstream parent walk only for explicitly configured tree rules.
+	var manual Rule
+	auto := ""
+	for key := n; strings.Contains(key, "."); {
+		if r, ok := p.White[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
+			return decision{hit: r.Batch + " " + key}
+		}
+		if r, ok := p.Black[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
+			if r.Source == "manual" && manual.Domain == "" {
+				manual = r
+			} else if r.Source == "subscription" {
+				auto = r.Batch + " " + key
+			}
+		}
+		_, key, _ = strings.Cut(key, ".")
+	}
+	if manual.Domain != "" {
+		return decision{block: true, hit: manual.Batch + " " + manual.Domain}
+	}
+	if protected[n] {
+		return decision{protected: true}
+	}
+	if sensitive(n) {
+		return decision{}
+	}
+	evidence := p.unified.lookup(n, fnv40(n))
+	mask := evidence & p.enabled
+	if mask != 0 {
+		return decision{block: true, subscribed: true, hit: auto, trusted: mask&(mask-1) != 0 || evidence&adEvidence != 0}
+	}
+	return decision{}
+}
