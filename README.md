@@ -100,4 +100,4 @@ go build -trimpath -o adshield .
 
 - [测试入口与隔离 VM](checks/README.md)介绍可选的实时下载、DNS 验收、浏览器及外部模式测试。
 - [SDK 完整构建](docs/sdk.md)使用 [release.py](packaging/release.py)生成 18 个部署归档、管理脚本和清单。
-- [项目许可证](LICENSE)、[第三方许可](licenses/)、[上游原始版权](engine/LICENSE.esp32-c3-adblock)和[原仓库说明](docs/original-README.md)均保留。移植来源为 [M-Abozaid/esp32-c3-adblock](https://github.com/M-Abozaid/esp32-c3-adblock/tree/263a907386bedfe6cdbb834227dbc0ce42c6c50c)。源码包不携带 ESP32 固件、Android 依赖、路由器内核、SDK 归档、生产凭据或第三方动态订阅正文。
+- [项目许可证](LICENSE)、[第三方许可](licenses/)、[上游原始版权](engine/LICENSE.esp32-c3-adblock)和[原仓库说明](docs/original-README.md)均保留。移植来源为 [M-Abozaid/esp32-c3-adblock](https://github.com/M-Abozaid/esp32-c3-adblock/tree/263a907386bedfe6cdbb834227dbc0ce42c6c50c)。源码包不携带 ESP32 固件、路由器内核、SDK 归档、生产凭据或第三方动态订阅正文。

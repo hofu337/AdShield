@@ -99,7 +99,7 @@ sh install.sh update --rollback-package /tmp/旧包文件名 旧包完整SHA256
 
 同时核对 `grep '^DISTRIB_ARCH=' /etc/openwrt_release` 的结果。`apk --print-arch` 可能只显示处理器类型，不能仅凭 `aarch64` 选包。
 
-本版打包目标为 x86_64、aarch64_generic、aarch64_cortex-a53、aarch64_cortex-a72、aarch64_cortex-a76、arm_cortex-a7_neon-vfpv4、mips_24kc 和 mipsel_24kc。NanoPi R5S 常用的 rockchip/armv8 镜像请先检查是否报告 aarch64_generic。不可强制跨架构安装。ARM64 使用同一份 arm64 v8.0 静态程序和不同的包架构字段。MIPS 使用软浮点。无内核模块，无 Android 或飞牛适配。
+本版打包目标为 x86_64、aarch64_generic、aarch64_cortex-a53、aarch64_cortex-a72、aarch64_cortex-a76、arm_cortex-a7_neon-vfpv4、mips_24kc 和 mipsel_24kc。NanoPi R5S 常用的 rockchip/armv8 镜像请先检查是否报告 aarch64_generic。不可强制跨架构安装。ARM64 使用同一份 arm64 v8.0 静态程序和不同的包架构字段。MIPS 使用软浮点。无内核模块，无飞牛适配。
 
 ### 安装与升级
 

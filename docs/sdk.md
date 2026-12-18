@@ -2,7 +2,7 @@
 
 ## 构建范围
 
-程序是静态 Go ELF。交叉编译用 Go 工具链，关闭 cgo。SDK 负责目标架构、包格式、安装钩子、系统文件列表和封装。本工程没有内核模块，也没有 Android 目标。这里的 APK 是 OpenWrt 的 apk-tools 软件包。
+程序是静态 Go ELF。交叉编译用 Go 工具链，关闭 cgo。SDK 负责目标架构、包格式、安装钩子、系统文件列表和封装。本工程没有内核模块。这里的 APK 是 OpenWrt 的 apk-tools 软件包。
 
 每一行均分别使用 [OpenWrt 24.10.5](https://downloads.openwrt.org/releases/24.10.5/targets/) 和 [OpenWrt 25.12.0](https://downloads.openwrt.org/releases/25.12.0/targets/) 的目标 SDK。前者生成 IPK，后者生成 APK。
 
