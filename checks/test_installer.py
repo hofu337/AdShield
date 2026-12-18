@@ -1,0 +1,222 @@
+"""Offline tests of install.sh on a disposable, simulated OpenWrt filesystem."""
+
+import hashlib
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+REPO = Path(__file__).resolve().parents[1]
+ARCHES = {
+    # Package architecture, kernel machine, apk-tools build architecture
+    "x86_64": ("x86_64", "x86_64"),
+    "aarch64_generic": ("aarch64", "aarch64"),
+    "aarch64_cortex-a53": ("aarch64", "aarch64"),
+    "aarch64_cortex-a72": ("aarch64", "aarch64"),
+    "aarch64_cortex-a76": ("aarch64", "aarch64"),
+    "arm_cortex-a7_neon-vfpv4": ("armv7l", "armv7"),
+    "mips_24kc": ("mips", "mips"),
+    "mipsel_24kc": ("mips", "mipsel"),
+}
+
+STUBS = r"""
+ACTION=install
+WORK="$ROOT/tmp"
+uname() { case "$1" in -s) echo Linux ;; -m) echo "$MACHINE" ;; *) exit 95 ;; esac; }
+df() { printf 'disk 999999 0 %s 1%% /\n' "$FREE"; }
+opkg() {
+    case "$*" in
+        print-architecture) printf 'arch all 1\narch noarch 1\narch %s 10\n' "$NATIVE" ;;
+        'status adshield') printf 'Package: adshield\nVersion: %s\nStatus: install user installed\n' "$VERSION" ;;
+        *) exit 95 ;;
+    esac
+}
+apk() {
+    case "$*" in
+        --version) echo "apk-tools $APK_TOOLS, compiled for $APK_CPU." ;;
+        --print-arch) echo "$APK_CPU" ;;
+        '--no-network list --installed libc') echo "libc-1.2.5-r1 $NATIVE {libc} (MIT) [installed]" ;;
+        '--no-network list --installed adshield') echo "adshield-$VERSION $NATIVE {package/adshield} (MIT) [installed]" ;;
+        *) exit 95 ;;
+    esac
+}
+mock_transfer() {
+    while [ "$#" -gt 1 ]; do
+        case "$1" in -o|-O) shift; dest=$1 ;; esac
+        shift
+    done
+    case "$dest" in "$WORK"/*) ;; *) exit 95 ;; esac
+    case "$1" in
+        "$API?per_page=100") echo fixture >"$dest" ;;
+        "$BASE/v$NEW/SHA256SUMS") cat "$ROOT/manifest" >"$dest" ;;
+        "$BASE/v$NEW/$NAME") cat "$ROOT/payload" >"$dest" ;;
+        *) exit 95 ;;
+    esac
+}
+wget() { mock_transfer "$@"; }
+if [ "$TRANSFER" = curl ]; then curl() { mock_transfer "$@"; }; fi
+"""
+
+
+def release_filter(entries):
+    """Generate responses for the exact jsonfilter expressions used by choose_release."""
+    values = {"@[*].tag_name": [entry[0] for entry in entries]}
+    for i, (tag, draft, assets) in enumerate(entries):
+        prefix = f"@[{i}]"
+        values[prefix + ".draft"] = ["true" if draft else "false"]
+        values[prefix + ".prerelease"] = ["true"]
+        base = f"https://github.com/hofu337/AdShield/releases/download/{tag}/"
+        values[prefix + ".assets[@.state='uploaded'].browser_download_url"] = [base + n for n in assets]
+        for name in assets:
+            values[prefix + f".assets[@.name='{name}'].id"] = ["12345"]
+            values[prefix + f".assets[@.name='{name}'].digest"] = ["sha256:" + "a" * 64]
+    cases = [f"{shlex.quote(key)}) printf '%s\\n' {shlex.join(rows)} ;;"
+             for key, rows in values.items()]
+    return 'jsonfilter() { case "$4" in\n' + "\n".join(cases) + '\n*) exit 95 ;; esac; }\n'
+
+
+class Installer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = (REPO / "install.sh").read_text()
+        # Copy only the preflight/download functions; never run the entry point.
+        end = source.index("\n}", source.index("\nfetch_package() {")) + 2
+        cls.prefix = re.sub(r"(?<![\w/])(?=/(?:etc|usr|lib|proc|bin|tmp)/)",
+                            '"$ROOT"', source[:end])
+        cls.manifest = {row.split()[1] for row in (REPO / "SHA256SUMS").read_text().splitlines()}
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for directory in ("tmp", "etc/apk", "usr/lib/opkg", "lib/apk/db", "bin", "proc/self", "tools"):
+            (self.root / directory).mkdir(parents=True)
+        # Only the utilities needed by the tested functions are accessible via PATH.
+        for name in ("awk", "cat", "grep", "tr", "wc", "hexdump", "sha256sum"):
+            cmd = shutil.which(name)
+            if not cmd and name == "hexdump":
+                continue
+            self.assertIsNotNone(cmd, name)
+            (self.root / "tools" / name).symlink_to(cmd)
+        self.sh = [shutil.which("busybox"), "ash"] if shutil.which("busybox") else ["/bin/sh"]
+
+    def check_shell(self, body="platform", *, pm="opkg", arch="x86_64", os_id="OpenWrt",
+                    version=None, kernel=None, native=None, apk_cpu=None, config_arch=None, apk_tools="3.0.5",
+                    db=None, uid=0, endian=None, free=16384, transfer="curl", missing_arch=False,
+                    refusal=None):
+        machine, build = ARCHES.get(arch, ("x86_64", "x86_64"))
+        db = db if db is not None else [pm]
+        for mgr, path in (("opkg", "usr/lib/opkg/status"), ("apk", "lib/apk/db/installed")):
+            file = self.root / path
+            if mgr in db:
+                file.touch()
+            elif file.exists():
+                file.unlink()
+        release = version or ("25.12.0" if pm == "apk" else "24.10.5")
+        (self.root / "etc/openwrt_release").write_text(
+            f"DISTRIB_ID='{os_id}'\nDISTRIB_RELEASE='{release}'\n"
+            f"DISTRIB_ARCH='{'' if missing_arch else arch}'\n")
+        (self.root / "etc/rc.common").touch()
+        (self.root / "etc/apk/arch").write_text((config_arch or arch) + "\n")
+        (self.root / "proc/self/status").write_text(f"Uid:\t{uid}\n")
+        (self.root / "bin/busybox").write_bytes(b"\x7fELF\x01" + bytes([endian or (2 if arch == "mips_24kc" else 1)]))
+        script = self.root / "run.sh"
+        script.write_text(self.prefix + "\n" + STUBS + "\n" + body + "\n")
+        env = dict(ROOT=str(self.root), PATH=str(self.root / "tools"), MACHINE=kernel or machine,
+                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r3",
+                   APK_TOOLS=apk_tools, FREE=str(free), TRANSFER=transfer)
+        if not (self.root / "tools/hexdump").exists():
+            env["ENDIAN"] = str((self.root / "bin/busybox").read_bytes()[5])
+            script.write_text('hexdump() { echo "$ENDIAN"; }\n' + script.read_text())
+        result = subprocess.run([*self.sh, str(script)], cwd=self.root, env=env, text=True,
+                                capture_output=True, timeout=10)
+        if refusal:
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn(refusal, result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_release_architecture_matrix(self):
+        for arch in ARCHES:
+            for pm in ("opkg", "apk"):
+                with self.subTest(pm=pm, arch=arch):
+                    output = self.check_shell('platform; pkg_name "$(installed)"', arch=arch, pm=pm)
+                    name = (f"adshield_0.1.0-r3_{arch}.ipk" if pm == "opkg"
+                            else f"adshield-{arch}-0.1.0-r3.apk")
+                    self.assertEqual(output.splitlines()[-1], name)
+                    self.assertIn(name, self.manifest)
+
+    def test_firmware_variants(self):
+        for version in ("22.03.7", "23.05.6", "24.10.5"):
+            output = self.check_shell(version=version, os_id="iStoreOS", missing_arch=True)
+            self.assertIn(f"iStoreOS {version}", output)
+        (self.root / "etc/os-release").write_text('ID="istoreos"\n')
+        self.assertIn("iStoreOS", self.check_shell())
+        output = self.check_shell(pm="apk", arch="aarch64_generic", missing_arch=True)
+        self.assertIn("aarch64_generic", output)
+
+    def test_invalid_platforms(self):
+        for kwargs, message in [
+            (dict(uid=1000), "root"), (dict(os_id="iKuai"), "爱快"),
+            (dict(version="21.02.7"), "未验证"), (dict(version="SNAPSHOT"), "未验证"),
+            (dict(version="25.12.0"), "未验证"), (dict(pm="apk", version="24.10.5"), "未验证"),
+            (dict(db=[]), "数据库"), (dict(db=["opkg", "apk"]), "数据库"),
+            (dict(arch="riscv64", kernel="riscv64"), "没有匹配"),
+            (dict(kernel="armv7l"), "没有匹配"), (dict(native="mips_24kc"), "opkg 不接受"),
+            (dict(pm="apk", apk_tools="2.14.0"), "apk-tools"),
+            (dict(pm="apk", native="mipsel_24kc"), "libc"),
+            (dict(pm="apk", config_arch="mips_24kc"), "apk 配置架构"),
+            (dict(pm="apk", apk_cpu="aarch64"), "apk 架构"),
+            (dict(arch="mips_24kc", endian=1), "大小端"),
+            (dict(arch="mipsel_24kc", endian=2), "大小端"),
+        ]:
+            with self.subTest(**kwargs):
+                self.check_shell(**kwargs, refusal=message)
+
+    def test_space_guard(self):
+        self.check_shell("space / 16384")
+        self.check_shell("space / 16384", free=16383, refusal="只剩")
+        self.check_shell("space / 16384", free="unknown", refusal="可用空间")
+
+    def test_selection_and_downgrade(self):
+        rows = []
+        for revision in (11, 10, 12, 13, 9, 14):
+            version = f"0.1.0-r{revision}"
+            arch = "mips_24kc" if revision == 12 else "x86_64"
+            assets = [f"adshield_{version}_{arch}.ipk"]
+            if revision != 11:
+                assets.append("SHA256SUMS")
+            if revision == 14:
+                assets[0] += ".bak"
+            rows.append(("v" + version, revision == 13, assets))
+        script = release_filter(rows) + 'platform; choose_release; echo "$NEW"'
+        self.assertEqual(self.check_shell(script).splitlines()[-1], "0.1.0-r10")
+        self.check_shell("OLD=0.1.0-r11\n" + script, refusal="降级")
+        self.check_shell(script, pm="apk", refusal="没有")
+
+    def test_sha_checks(self):
+        payload = b"local test package"
+        digest = hashlib.sha256(payload).hexdigest()
+        for variant in ("curl", "wget", "corrupt", "duplicate", "api", "pinned"):
+            with self.subTest(variant=variant):
+                version = "0.1.0-r3" if variant == "pinned" else "0.1.0-r4"
+                row = f"{digest}  adshield_{version}_x86_64.ipk\n"
+                data = (row * (2 if variant == "duplicate" else 1)).encode()
+                (self.root / "manifest").write_bytes(data)
+                (self.root / "payload").write_bytes(b"changed" if variant == "corrupt" else payload)
+                mh = hashlib.sha256(data).hexdigest()
+                ph = "0" * 64 if variant == "api" else digest
+                refusal = {"duplicate": "摘要", "api": "摘要", "corrupt": "SHA-256",
+                           "pinned": "SHA-256"}.get(variant)
+                script = (f'platform; NEW={version}; NAME=$(pkg_name "$NEW"); '
+                          f'fetch_package "$NEW" "$WORK/package" sha256:{mh} sha256:{ph}')
+                self.check_shell(script, transfer="wget" if variant == "wget" else "curl", refusal=refusal)
+
+
+if __name__ == "__main__":
+    unittest.main()
