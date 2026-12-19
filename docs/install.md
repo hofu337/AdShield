@@ -1,6 +1,6 @@
 # 路由器及爱快旁路部署
 
-本版为候选构建。安装前保留路由器管理通道和先前软件包。默认账号为 `root`、密码为 `password`，仅属于 AdShield。请在受信任、隔离的局域网进行首次配置并尽快改密。默认 HTTP 不加密，不应直接暴露在访客网络或广域网。可通过管理隧道访问，或在手动启动时指定 `-tls-cert` 和 `-tls-key`。
+安装前保留路由器管理通道和先前软件包。默认账号为 `root`、密码为 `password`，仅属于 AdShield。请在受信任、隔离的局域网进行首次配置并尽快改密。默认 HTTP 不加密，不应直接暴露在访客网络或广域网。可通过管理隧道访问，或在手动启动时指定 `-tls-cert` 和 `-tls-key`。
 
 ## SSH 自动安装
 
@@ -11,6 +11,7 @@
 | `check` | 检测环境、选择版本、下载并核对安装包，不安装、不启停服务 |
 | `install`（默认） | 安装或更新，启用并启动服务，部署 LuCI 管理页 |
 | `update` 或 `upgrade` | 更新已有安装，保留配置，不降级。同版本重新校验下载并刷新管理页 |
+| `auto-update` | 只升级已启用且运行中的服务，只选正式版本，同版本直接退出 |
 | `uninstall` 或 `remove` | 停止并卸载软件包，删除本脚本管理的 LuCI 文件，保留 `/etc/adshield` 和专用服务账号 |
 
 ### 先检查
@@ -64,16 +65,26 @@
 以上一键命令会下载 main 分支的最新安装器。若希望固定使用本次测试过的脚本，可执行下面这条命令。它会先核对脚本本身的 SHA-256，再运行 `check` 检测和校验最新兼容安装包。把最后的 `check` 改为 `install` 即可安装。
 
 ```sh
-(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/9e3135d74c1146aee13b1846a41e9df5079201af/install.sh && echo "ab5d919ff8406f1972ce5ed396aadbaa566106a65e68611e439ebf43a0a5f96a  $s" | sha256sum -c - && sh "$s" check)
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/v0.1.0-r4/install.sh && echo "53599e9ed4fdbc0bf86c51df9b2296e84d9fc9ba776a6243cec6c42bfe729ee2  $s" | sha256sum -c - && sh "$s" check)
 ```
+
+### 定时升级
+
+默认只自动更新规则订阅。软件定时升级由管理员选择启用。将核验过的脚本保存为 root 独占、其他用户不可写的 `/root/adshield-install.sh`，在现有计划任务中按需加入下面一行。不要用它覆盖已有任务。
+
+```cron
+17 4 * * * /bin/sh /root/adshield-install.sh auto-update
+```
+
+该任务每天按路由器本地时间 04:17 检查。只对正在运行并已启用开机启动的服务生效，不把无 LuCI 安装转成有 LuCI 安装。更新失败沿用交互式回滚机制。发布签名密钥变化时须重新核对并更新本地安装脚本。卸载后可移除自己添加的这一行。
 
 ### 安装条件
 
-- 支持基于 OpenWrt 22.03、23.05、24.10 的 opkg 固件和 25.12 的 apk-tools 3 固件。iStoreOS 和 Kwrt 还需使用兼容的 OpenWrt 发布信息、包数据库与 procd。未知系列、架构矛盾或同时发现两套活动包数据库时停止。详见[测试范围](ssh-validation.md)。
+- 识别 OpenWrt 22.03、23.05、24.10、25.12 系列的正式版、RC、带版本号的快照和单独的 SNAPSHOT 标识。以唯一活动的 opkg 或 apk-tools 3 数据库为准，核对 libc 包、固件架构、CPU 和 MIPS 字节序。iStoreOS 和 Kwrt 还需使用兼容的 OpenWrt 发布信息、包数据库与 procd。未知系列、架构矛盾或同时发现两套活动包数据库时停止。详见[测试范围](compatibility.md)。
 - 要求常规 OpenWrt BusyBox 工具、`jsonfilter`、`ubus`、`sha256sum`、`netstat`、CA 根证书，以及可用的 curl 或支持 HTTPS 和自定义请求头的 wget。默认需要现有 LuCI 框架。没有 LuCI 时，在安装或升级命令的操作名后追加 `--no-luci`，仅使用独立控制台。不会替你刷新软件源、安装整套 Web 服务器或替换其他插件。
-- 为 r3 预留 `/usr` 至少 16 MiB，`/etc` 至少 2 MiB，`/tmp` 至少 8 MiB 加两倍配置目录大小。已有安装额外预留 6 MiB 临时空间。检查可用内存至少 48 MiB 并另计回滚开销。这些是安装预检值。实际运行还需为订阅、日志和并发查询留余量。
-- 使用最新 100 条 GitHub Release 记录，按 `v主.次.补丁-r修订` 比较版本号，包含标记为预发布的兼容版本。仅使用当前仓库、对应平台且已上传的精确文件名和 SHA256SUMS。脚本核对 GitHub 的附件摘要和下载清单，另固定 r3 清单的 SHA-256。任一次校验失败都会在调用包管理器前退出。SHA-256 用于完整性验证，软件包尚未签名。
-- 通过 curl 下载 Release 原始文件，OpenWrt wget 优先使用 GitHub 附件 API 并在传输失败时重试直链。若被限流，请稍后再试。请勿关闭证书验证。脚本通过包管理器安装本地文件，仅对这次已校验的 OpenWrt APK 允许未签名包。
+- 为 r4 预留 `/usr` 至少 16 MiB，`/etc` 至少 2 MiB，`/tmp` 至少 8 MiB 加两倍配置目录大小。已有安装额外预留 6 MiB 临时空间。检查可用内存至少 48 MiB 并另计回滚开销。这些是安装预检值。实际运行还需为订阅、日志和并发查询留余量。
+- 使用最新 100 条 GitHub Release 记录，按 `v主.次.补丁-r修订` 比较版本号，手动操作包含预发布版本。仅使用当前仓库、对应平台且已上传的精确文件名和 SHA256SUMS。脚本核对 GitHub 的附件摘要和下载清单，另固定 r3 和 r4 清单的 SHA-256。任一次校验失败都会在调用包管理器前退出。r4 的 OpenWrt APK 使用[发布公钥](../packaging/openwrt/adshield-r4.pem)校验签名。IPK 不含独立签名。
+- 通过 curl 下载 Release 原始文件，OpenWrt wget 优先使用 GitHub 附件 API 并在传输失败时重试直链。若被限流，请稍后再试。请勿关闭证书验证。仅恢复经过摘要核对的 r2、r3 历史 APK 时使用旧版未签名包兼容路径，不能借此安装新包。
 
 ### 控制台与回滚
 
@@ -93,13 +104,13 @@ sh install.sh update --rollback-package /tmp/旧包文件名 旧包完整SHA256
 
 | 设备环境 | 检查 | 应用包 |
 |---|---|---|
-| 22.03、23.05、24.10 系列或使用 opkg 的 Kwrt | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r3_<架构>.ipk` |
-| 25.12 或使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r3.apk` |
+| 使用 opkg 的兼容系统 | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r4_<架构>.ipk` |
+| 使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r4.apk` |
 | 爱快 iKuai | 在另一台 Linux 机器运行 `uname -m` | 仅用 `packages/ikuai/` 下的外部服务 |
 
 同时核对 `grep '^DISTRIB_ARCH=' /etc/openwrt_release` 的结果。`apk --print-arch` 可能只显示处理器类型，不能仅凭 `aarch64` 选包。
 
-本版打包目标为 x86_64、aarch64_generic、aarch64_cortex-a53、aarch64_cortex-a72、aarch64_cortex-a76、arm_cortex-a7_neon-vfpv4、mips_24kc 和 mipsel_24kc。NanoPi R5S 常用的 rockchip/armv8 镜像请先检查是否报告 aarch64_generic。不可强制跨架构安装。ARM64 使用同一份 arm64 v8.0 静态程序和不同的包架构字段。MIPS 使用软浮点。无内核模块，无飞牛适配。
+本版打包目标为 x86_64、aarch64_generic、aarch64_cortex-a53、aarch64_cortex-a72、aarch64_cortex-a76、arm_cortex-a7_neon-vfpv4、arm_cortex-a15_neon-vfpv4、mips_24kc 和 mipsel_24kc。NanoPi R5S 常用的 rockchip/armv8 镜像请先检查是否报告 aarch64_generic。不可强制跨架构安装。ARM64 使用同一份 arm64 v8.0 静态程序和不同的包架构字段。MIPS 使用软浮点。无内核模块，无飞牛适配。
 
 ### 安装与升级
 
@@ -109,15 +120,15 @@ sh install.sh update --rollback-package /tmp/旧包文件名 旧包完整SHA256
 
 ```sh
 cd /tmp/adshield-install
-pkg=./adshield_0.1.0-r3_x86_64.ipk
-sum='038e22094e5a8bc660710bacfe0a18006dc2c36d0f420ba3a6d995ec5892d2f3'
+pkg=./adshield_0.1.0-r4_x86_64.ipk
+sum='433fec0a5c17037ebc15055239cefb6819688e727a7f3a17466a491042a613b2'
 sh manage.sh install "$pkg" "$sum"
 # 以后升级使用 sh manage.sh upgrade "$pkg" "$sum"
 /etc/init.d/adshield status
 logread -e adshield
 ```
 
-脚本需要设备管理员权限。升级前在 /tmp 生成带随机后缀的私有备份，含密码哈希、扩展令牌和模型密钥材料，应在重启前安全转存。未使用发布者签名的 APK 在校验通过后只对本次本地安装传入 `--allow-untrusted`，不会更改软件源或持久信任配置。IPK 使用本机 opkg。需要签名的部署请自行设置 `APK_SIGN_KEY` 后重新构建，并独立管理公钥。
+脚本需要设备管理员权限。升级前在 /tmp 生成带随机后缀的私有备份，含密码哈希、扩展令牌和模型密钥材料，应在重启前安全转存。手动安装 r4 APK 使用脚本内置公钥及临时密钥目录，不更改软件源或系统信任库。IPK 使用本机 opkg。
 
 安装脚本创建无交互登录的专用账号 adshield、0700 数据目录 /etc/adshield 和 procd 服务。首次启动尝试获取逻辑接口 lan 的私有 IPv4。无法获取时仅在 127.0.0.1:8088 监听。正常情况下访问 `http://路由器局域网地址:8088/`。初始 DNS 监听为 127.0.0.1:5354，转发到现有本地 dnsmasq 的 127.0.0.1:53，默认不接管任何客户端。缺少 dnsmasq、证书信任库或系统时间异常时先补齐对应环境；订阅需要 CA 证书及正确时间。
 
@@ -133,7 +144,7 @@ logread -e adshield
 
 ## 构建与验收边界
 
-本次 r3 候选包由[16 份官方 SDK 的构建流程](sdk.md)生成。22.03.7 和 23.05.6 的 x86_64 虚拟机复用了 24.10.5 SDK 的 IPK。安装、升级和内存测试汇总见[验证摘要](validation.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
+本次 r4 包由[18 份官方 SDK 的构建流程](sdk.md)生成。22.03.7 和 23.05.6 的 x86_64 虚拟机复用了 24.10.5 SDK 的 IPK。安装、升级和内存测试汇总见[验证摘要](compatibility.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
 
 项目根目录执行以下命令，需要 Go（版本参见 go.mod）、Python 3.9+、apk-tools 3.x，离线安装验证还需要 OpenWrt opkg 主机工具。Linux 普通用户运行 apk mkpkg 时使用 fakeroot 确保包属主为 root。构建脚本会拒绝错误的架构、权限和元数据。
 

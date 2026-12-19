@@ -14,3 +14,5 @@
 25.12.0-mediatek-filogic	25.12.0	mediatek/filogic	aarch64_cortex-a53	openwrt-sdk-25.12.0-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
 25.12.0-ramips-mt7621	25.12.0	ramips/mt7621	mipsel_24kc	openwrt-sdk-25.12.0-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst
 25.12.0-rockchip	25.12.0	rockchip/armv8	aarch64_generic	openwrt-sdk-25.12.0-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+24.10.5-armsr-armv7	24.10.5	armsr/armv7	arm_cortex-a15_neon-vfpv4	openwrt-sdk-24.10.5-armsr-armv7_gcc-13.3.0_musl_eabi.Linux-x86_64.tar.zst
+25.12.0-armsr-armv7	25.12.0	armsr/armv7	arm_cortex-a15_neon-vfpv4	openwrt-sdk-25.12.0-armsr-armv7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst

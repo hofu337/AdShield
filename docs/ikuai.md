@@ -6,14 +6,14 @@
 
 需要支持 DynamicUser 和 StateDirectory 的 systemd、iproute2、tar、sha256sum、install 和 curl。选择已分配给旁路主机的固定私网 IPv4 地址，确保该地址的 TCP/UDP 53 和 TCP 8088 可用。不要停止其他解析服务来强行腾出端口。请先限制管理界面仅允许可信设备访问。
 
-| `uname -m` | r3 旁路服务 |
+| `uname -m` | r4 旁路服务 |
 |---|---|
-| x86_64 | [下载 x86_64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/adshield-ikuai-external-0.1.0-r3-x86_64.tar.gz) |
-| aarch64 | [下载 ARM64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/adshield-ikuai-external-0.1.0-r3-aarch64.tar.gz) |
+| x86_64 | [下载 x86_64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/adshield-ikuai-external-0.1.0-r4-x86_64.tar.gz) |
+| aarch64 | [下载 ARM64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/adshield-ikuai-external-0.1.0-r4-aarch64.tar.gz) |
 
 ## 下载、校验和解包
 
-在旁路主机的空目录内运行。命令按架构选择已核验的 r3 归档，校验失败会停止。
+在旁路主机的空目录内运行。命令按架构选择已核验的 r4 归档，校验失败会停止。
 
 ```sh
 (
@@ -21,12 +21,12 @@
   test ! -e /etc/openwrt_release && test -d /run/systemd/system || exit 1
   arch=$(uname -m)
   case "$arch" in
-    x86_64) expected=b0353a0b88e34cb7a1ec44d0e321b22590dca2aa8c467b143a105cee0d7b07ee ;;
-    aarch64) expected=412ed489a367915cae1a7b45b99e5e351da6bea7f4e0b74eb663137e148ebe94 ;;
+    x86_64) expected=0aac87c0e201d745116560cbe42cca8f806cbadd314afae27336cede3fe1533e ;;
+    aarch64) expected=8edbc0f5a1cc5b4260e502eadc4e379a21a1be9b71f379e0c3c79f0b913f26d8 ;;
     *) echo "不支持的架构 $arch"; exit 1 ;;
   esac
-  pkg="adshield-ikuai-external-0.1.0-r3-$arch.tar.gz"
-  curl -q -fL --proto '=https' --proto-redir '=https' -o "$pkg" "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/$pkg"
+  pkg="adshield-ikuai-external-0.1.0-r4-$arch.tar.gz"
+  curl -q -fL --proto '=https' --proto-redir '=https' -o "$pkg" "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/$pkg"
   echo "$expected  $pkg" | sha256sum -c -
   tar -xzf "$pkg"
 )
@@ -37,7 +37,7 @@
 进入刚解包的目录。先将示例地址换成实际地址。第一个是该 Linux 主机的私网 IP，第二个是独立 DNS 上游。上游不得指回旁路服务。
 
 ```sh
-cd "adshield-ikuai-external-0.1.0-r3-$(uname -m)"
+cd "adshield-ikuai-external-0.1.0-r4-$(uname -m)"
 sudo sh ./install.sh install 192.168.10.20 192.168.10.1
 systemctl status adshield.service
 journalctl -u adshield.service

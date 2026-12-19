@@ -20,7 +20,7 @@ fi
 df -k / | awk 'NR==2 { print "root_available_KiB=" $4 }'
 if command -v netstat >/dev/null && [ "$(uname -s)" = Linux ]; then
   netstat -ln 2>/dev/null | awk '
-    $1 ~ /^(tcp|udp)/ && $4 ~ /:(53|8088)$/ {split($4,a,":");print "bound=" $1 "/" a[length(a)]}
+    $1 ~ /^(tcp|udp)/ && $4 ~ /:(53|5354|8088)$/ {split($4,a,":");print "bound=" $1 "/" a[length(a)]}
     END {if (!NR) print "listeners=unknown"}'
 else
   echo listeners=unknown

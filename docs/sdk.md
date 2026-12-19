@@ -14,10 +14,11 @@
 | bcm27xx/bcm2711 | aarch64_cortex-a72 | arm64 v8.0 |
 | bcm27xx/bcm2712 | aarch64_cortex-a76 | arm64 v8.0 |
 | ipq40xx/generic | arm_cortex-a7_neon-vfpv4 | arm v7 |
+| armsr/armv7 | arm_cortex-a15_neon-vfpv4 | arm v7 |
 | ath79/generic | mips_24kc | mips softfloat |
 | ramips/mt7621 | mipsel_24kc | mipsle softfloat |
 
-16 份 SDK 归档按上游摘要校验。[targets.tsv](../packaging/sdk/targets.tsv) 依次列出解包目录、版本、板级目标、包架构、文件名。对应摘要在 [SDK-SHA256SUMS](../packaging/sdk/SDK-SHA256SUMS)。两个版本的 rockchip/armv8 资料均包含 NanoPi R5S，实机仍需核实固件报告的包架构。22.03.7 和 23.05.6 仅在 x86_64 虚拟机复用 24.10.5 IPK。请区分编译、离线包验证和实际启动，详见[验证摘要](validation.md)。
+18 份 SDK 归档按上游摘要校验。[targets.tsv](../packaging/sdk/targets.tsv) 依次列出解包目录、版本、板级目标、包架构、文件名。对应摘要在 [SDK-SHA256SUMS](../packaging/sdk/SDK-SHA256SUMS)。两个版本的 rockchip/armv8 资料均包含 NanoPi R5S，实机仍需核实固件报告的包架构。22.03.7 和 23.05.6 仅在 x86_64 虚拟机复用 24.10.5 IPK。请区分编译、离线包验证和实际启动，详见[验证摘要](compatibility.md)。
 
 ## 已运行的跨主机构建
 
@@ -39,8 +40,10 @@ while IFS="$(printf '\t')" read -r name version board arch file; do
     tar -xf "$cache/$file" --strip-components=1 -C "$sdks/$name"
     test -f "$sdks/$name/Config-build.in"
 done < packaging/sdk/targets.tsv
+export APK_SIGN_KEY=/absolute/private/path/to/signing.key
 python3 -B packaging/release.py --sdk-root "$sdks" --out dist-release
 python3 -B packaging/release.py --out dist-release --verify
+python3 -B packaging/assets.py dist-release dist-assets
 ```
 
 构建入口在临时目录交叉编译五种静态 ELF，完成各 SDK 的离线安装测试与外部服务封装。输出路径必须为空。校验入口会拒绝丢失、多余或内容变化的文件。请同时核验来源可信的外层清单。仅需个别目标时，以下示例选择 x86 和 Rockchip 四份 SDK。
@@ -56,7 +59,7 @@ cp packaging/openwrt/manage.sh dist/openwrt/
 
 只构建一种格式时可以去掉另一类参数。默认从当前源码编译。传入 `--binaries /path/to/bin` 可复用可信的 `linux-amd64/adshield` 与 `linux-arm64/adshield`，此时必须保证它们与当前源码对应。给已存在其他架构或爱快外部包的目录追加包后，应对整个发布目录重新生成摘要。
 
-`--test-install` 在临时根中执行安装、字节和执行权限比对、卸载及配置保留验证。离线测试禁用目标脚本，另需隔离虚拟机或实机验证 procd、DNS 与回滚。驱动在主机上验证安装钩子及包内属主。可用环境变量 `APK_SIGN_KEY` 指定自己的签名私钥，未配置时不签名。此构建没有上传软件包或添加受信公钥。
+`--test-install` 在临时根中执行安装、字节和执行权限比对、卸载及配置保留验证。离线测试禁用目标脚本，另需隔离虚拟机或实机验证 procd、DNS 与回滚。驱动在主机上验证安装钩子及包内属主。可用环境变量 `APK_SIGN_KEY` 指定自己的签名私钥，未配置时不签名。官方 r4 APK 已签名。自建包需要把对应公钥同步到两个安装脚本和 packaging/openwrt 目录，重新构建并核对附件及清单摘要。禁止提交私钥。构建过程不发布软件包或添加系统受信公钥。
 
 ## 完整 Linux SDK 的另一种入口
 

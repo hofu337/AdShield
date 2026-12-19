@@ -15,7 +15,7 @@ import tempfile
 
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
-VER = '0.1.0-r3'
+VER = '0.1.0-r4'
 EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH', '1797379200'))
 # OpenWrt arch string -> GOARCH. Never set "all" for machine code.
 TARGETS = {
@@ -25,6 +25,7 @@ TARGETS = {
     'aarch64_cortex-a72': 'arm64',
     'aarch64_cortex-a76': 'arm64',
     'arm_cortex-a7_neon-vfpv4': 'arm',
+    'arm_cortex-a15_neon-vfpv4': 'arm',
     'mipsel_24kc': 'mipsle',
     'mips_24kc': 'mips',
 }

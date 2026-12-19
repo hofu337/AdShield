@@ -134,6 +134,14 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		reply = blocked(q)
 	} else {
 		reply = e.forward(q, tcp)
+		if reply != nil && filtered && name != "" && result.hit == "" && !result.protected && len(reply.Answer) > 1 {
+			// Re-read policy after the upstream round trip. An allow rule
+			// added during that wait must also exempt the entire alias path.
+			if d := e.live.Load().aliasDecision(reply, time.Now().Unix()); d.block {
+				result = d
+				reply = blocked(q)
+			}
+		}
 	}
 	failure := reply == nil
 	if failure {
@@ -157,43 +165,114 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	e.account(now, ip, name, filtered, result, failure)
 }
 
-func positiveAddress(m *dns.Msg) bool {
+// Only follow IN records reachable from the question. Do not infer a
+// redirection from unrelated Answer rows, Additional records, partial
+// chains, multiple CNAME targets, cycles or mixed address/CNAME owners.
+// The caller provides bounded storage for the question plus nine hops.
+type aliasPath [10]string
+
+func addressPath(m *dns.Msg, path *aliasPath) int {
 	if m.Rcode != dns.RcodeSuccess || m.Truncated || len(m.Question) != 1 {
-		return false
+		return 0
 	}
 	q := m.Question[0]
-	if q.Qtype != dns.TypeA && q.Qtype != dns.TypeAAAA {
-		return false
+	if q.Qclass != dns.ClassINET || (q.Qtype != dns.TypeA && q.Qtype != dns.TypeAAAA) {
+		return 0
 	}
-	name := q.Name
-	for depth := 0; depth < 10; depth++ {
+	owner := q.Name
+	for depth := range path {
+		path[depth] = host(owner)
+		if path[depth] == "" {
+			return 0
+		}
+		for _, seen := range path[:depth] {
+			if seen == path[depth] {
+				return 0
+			}
+		}
 		target := ""
+		address := false
 		for _, rr := range m.Answer {
-			if rr.Header().Class != dns.ClassINET || !strings.EqualFold(name, rr.Header().Name) {
+			if rr.Header().Class != dns.ClassINET || !strings.EqualFold(owner, rr.Header().Name) {
 				continue
 			}
+			var ip net.IP
 			switch v := rr.(type) {
 			case *dns.CNAME:
+				if v.Target == "" || (target != "" && !strings.EqualFold(target, v.Target)) {
+					return 0
+				}
 				target = v.Target
+				continue
 			case *dns.A:
-				if q.Qtype == dns.TypeA && v.A.IsGlobalUnicast() && !v.A.IsPrivate() {
-					return true
+				if q.Qtype != dns.TypeA || v.A.To4() == nil {
+					return 0
 				}
+				ip = v.A
 			case *dns.AAAA:
-				if q.Qtype == dns.TypeAAAA && v.AAAA.IsGlobalUnicast() && !v.AAAA.IsPrivate() {
-					return true
+				if q.Qtype != dns.TypeAAAA || v.AAAA.To4() != nil {
+					return 0
 				}
+				ip = v.AAAA
+			default:
+				continue
 			}
+			a, ok := netip.AddrFromSlice(ip)
+			if !ok || !a.IsGlobalUnicast() || a.IsPrivate() || fakeIP.Contains(a.Unmap()) {
+				return 0
+			}
+			address = true
 		}
 		if target == "" {
-			break
+			if address {
+				return depth + 1
+			}
+			return 0
 		}
-		name = target
+		if address {
+			return 0
+		}
+		owner = target
 	}
-	return false
+	return 0
+}
+
+func positiveAddress(m *dns.Msg) bool {
+	var path aliasPath
+	return addressPath(m, &path) > 0
+}
+
+func (p *policy) aliasDecision(m *dns.Msg, now int64) decision {
+	// Avoid name normalization and policy lookups for ordinary RRsets.
+	for _, rr := range m.Answer {
+		if rr.Header().Rrtype == dns.TypeCNAME {
+			return p.inspectAliases(m, now)
+		}
+	}
+	return decision{}
+}
+
+func (p *policy) inspectAliases(m *dns.Msg, now int64) decision {
+	var path aliasPath
+	count := addressPath(m, &path)
+	var match decision
+	for i, n := range path[:count] {
+		d := p.decide(n, now)
+		// An exception anywhere in the validated chain wins, including
+		// after a suspected tracker. Avoid blocking shared content hosts.
+		if d.protected || sensitive(n) || (!d.block && d.hit != "") {
+			return decision{}
+		}
+		if i > 0 && d.block && (!d.subscribed || d.trusted) {
+			match = d
+			match.alias = n
+		}
+	}
+	return match
 }
 
 type decision struct {
+	alias      string
 	block      bool
 	hit        string
 	protected  bool
@@ -262,6 +341,10 @@ func dedicatedAdHost(n string) bool {
 	}
 	return false
 }
+func trustedEvidence(evidence, enabled uint64) bool {
+	mask := evidence & enabled
+	return mask != 0 && (mask&(mask-1) != 0 || evidence&adEvidence != 0)
+}
 func (p *policy) decide(n string, now int64) decision {
 	// Scan every applicable allow exception before any deny, preserving
 	// the upstream parent walk only for explicitly configured tree rules.
@@ -292,7 +375,11 @@ func (p *policy) decide(n string, now int64) decision {
 	evidence := p.unified.lookup(n, fnv40(n))
 	mask := evidence & p.enabled
 	if mask != 0 {
-		return decision{block: true, subscribed: true, hit: auto, trusted: mask&(mask-1) != 0 || evidence&adEvidence != 0}
+		trusted := trustedEvidence(evidence, p.enabled)
+		if !trusted {
+			auto = ""
+		}
+		return decision{block: true, subscribed: true, hit: auto, trusted: trusted}
 	}
 	return decision{}
 }

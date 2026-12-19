@@ -19,6 +19,7 @@ ARCHES = {
     "aarch64_cortex-a72": ("aarch64", "aarch64"),
     "aarch64_cortex-a76": ("aarch64", "aarch64"),
     "arm_cortex-a7_neon-vfpv4": ("armv7l", "armv7"),
+    "arm_cortex-a15_neon-vfpv4": ("armv7l", "armv7"),
     "mips_24kc": ("mips", "mips"),
     "mipsel_24kc": ("mips", "mipsel"),
 }
@@ -31,6 +32,7 @@ df() { printf 'disk 999999 0 %s 1%% /\n' "$FREE"; }
 opkg() {
     case "$*" in
         print-architecture) printf 'arch all 1\narch noarch 1\narch %s 10\n' "$NATIVE" ;;
+        'status libc') printf 'Package: libc\nArchitecture: %s\nStatus: install hold installed\n' "$NATIVE" ;;
         'status adshield') printf 'Package: adshield\nVersion: %s\nStatus: install user installed\n' "$VERSION" ;;
         *) exit 95 ;;
     esac
@@ -62,13 +64,13 @@ if [ "$TRANSFER" = curl ]; then curl() { mock_transfer "$@"; }; fi
 """
 
 
-def release_filter(entries):
+def release_filter(entries, stable=()):
     """Generate responses for the exact jsonfilter expressions used by choose_release."""
     values = {"@[*].tag_name": [entry[0] for entry in entries]}
     for i, (tag, draft, assets) in enumerate(entries):
         prefix = f"@[{i}]"
         values[prefix + ".draft"] = ["true" if draft else "false"]
-        values[prefix + ".prerelease"] = ["true"]
+        values[prefix + ".prerelease"] = ["false" if tag in stable else "true"]
         base = f"https://github.com/hofu337/AdShield/releases/download/{tag}/"
         values[prefix + ".assets[@.state='uploaded'].browser_download_url"] = [base + n for n in assets]
         for name in assets:
@@ -113,7 +115,7 @@ class Installer(unittest.TestCase):
         for mgr, path in (("opkg", "usr/lib/opkg/status"), ("apk", "lib/apk/db/installed")):
             file = self.root / path
             if mgr in db:
-                file.touch()
+                file.write_text("fixture package database")
             elif file.exists():
                 file.unlink()
         release = version or ("25.12.0" if pm == "apk" else "24.10.5")
@@ -127,7 +129,7 @@ class Installer(unittest.TestCase):
         script = self.root / "run.sh"
         script.write_text(self.prefix + "\n" + STUBS + "\n" + body + "\n")
         env = dict(ROOT=str(self.root), PATH=str(self.root / "tools"), MACHINE=kernel or machine,
-                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r3",
+                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r4",
                    APK_TOOLS=apk_tools, FREE=str(free), TRANSFER=transfer)
         if not (self.root / "tools/hexdump").exists():
             env["ENDIAN"] = str((self.root / "bin/busybox").read_bytes()[5])
@@ -146,8 +148,8 @@ class Installer(unittest.TestCase):
             for pm in ("opkg", "apk"):
                 with self.subTest(pm=pm, arch=arch):
                     output = self.check_shell('platform; pkg_name "$(installed)"', arch=arch, pm=pm)
-                    name = (f"adshield_0.1.0-r3_{arch}.ipk" if pm == "opkg"
-                            else f"adshield-{arch}-0.1.0-r3.apk")
+                    name = (f"adshield_0.1.0-r4_{arch}.ipk" if pm == "opkg"
+                            else f"adshield-{arch}-0.1.0-r4.apk")
                     self.assertEqual(output.splitlines()[-1], name)
                     self.assertIn(name, self.manifest)
 
@@ -167,11 +169,39 @@ class Installer(unittest.TestCase):
         output = self.check_shell(pm="apk", arch="aarch64_generic", missing_arch=True)
         self.assertIn("aarch64_generic", output)
 
+    def test_snapshot_and_backported_managers(self):
+        for system in ("OpenWrt", "Kwrt", "iStoreOS"):
+            for pm in ("opkg", "apk"):
+                for version in ("22.03-SNAPSHOT", "23.05-SNAPSHOT", "24.10-SNAPSHOT",
+                                "25.12-SNAPSHOT", "25.12.6", "25.12.0-rc1", "24.10.0-rc4", "SNAPSHOT"):
+                    with self.subTest(system=system, pm=pm, version=version):
+                        result = self.check_shell('platform; pkg_name "$(installed)"', version=version,
+                                                  pm=pm, arch="aarch64_generic", os_id=system)
+                        self.assertIn("aarch64_generic", result)
+                        self.assertTrue(result.strip().endswith(".ipk" if pm == "opkg" else ".apk"))
+
+    def test_ambiguous_and_incomplete_metadata(self):
+        meta = self.root / "etc/os-release"
+        meta.write_text('ID=kwrt\nVERSION_ID="25.12-snapshot"\nOPENWRT_ARCH=aarch64_generic\n')
+        self.assertIn("Kwrt 25.12-SNAPSHOT", self.check_shell(version="25.12-SNAPSHOT",
+                      os_id="Kwrt", arch="aarch64_generic", pm="opkg"))
+        self.check_shell(os_id="Kwrt", refusal="架构冲突")
+        self.assertIn("aarch64_generic", self.check_shell(
+            "platform", missing_arch=True, arch="aarch64_generic", os_id="OpenWrt"))
+        meta.write_text('ID=other\n')
+        self.check_shell(refusal="系统标识")
+        meta.unlink()
+        self.check_shell('opkg() { case "$*" in print-architecture) echo "arch x86_64 10";; esac; }; platform',
+                         version="SNAPSHOT", refusal="libc")
+        self.check_shell('opkg() { case "$*" in print-architecture) echo "arch x86_64 10";; '
+                         '*) printf "Architecture: aarch64_generic\\nStatus: install ok installed\\n";; esac; }; platform',
+                         refusal="libc")
+
     def test_invalid_platforms(self):
         for kwargs, message in [
             (dict(uid=1000), "root"), (dict(os_id="iKuai"), "爱快"),
-            (dict(version="21.02.7"), "未验证"), (dict(version="SNAPSHOT"), "未验证"),
-            (dict(version="25.12.0"), "未验证"), (dict(pm="apk", version="24.10.5"), "未验证"),
+            (dict(version="21.02.7"), "未验证"), (dict(version="future"), "未验证"),
+            (dict(version="25.12-typo"), "未验证"), (dict(version="24.102"), "未验证"),
             (dict(db=[]), "数据库"), (dict(db=["opkg", "apk"]), "数据库"),
             (dict(arch="riscv64", kernel="riscv64"), "没有匹配"),
             (dict(kernel="armv7l"), "没有匹配"), (dict(native="mips_24kc"), "opkg 不接受"),
@@ -206,12 +236,31 @@ class Installer(unittest.TestCase):
         self.check_shell("OLD=0.1.0-r11\n" + script, refusal="降级")
         self.check_shell(script, pm="apk", refusal="没有")
 
+    def test_auto_update_only_uses_stable(self):
+        rows = [(f"v0.1.0-r{i}", False, [f"adshield_0.1.0-r{i}_x86_64.ipk", "SHA256SUMS"])
+                for i in (5, 4)]
+        script = release_filter(rows, stable={"v0.1.0-r4"}) + 'platform; choose_release; echo "$NEW"'
+        self.assertEqual(self.check_shell(script).splitlines()[-1], "0.1.0-r5")
+        self.assertEqual(self.check_shell("ACTION=auto-update\n" + script).splitlines()[-1], "0.1.0-r4")
+        self.check_shell("ACTION=auto-update; OLD=0.1.0-r5\n" + script, refusal="降级")
+        self.check_shell("ACTION=auto-update\n" + release_filter(rows) + "platform; choose_release",
+                         refusal="没有")
+
+    def test_release_integrity_constants(self):
+        manifest = (REPO / "SHA256SUMS").read_bytes()
+        key = (REPO / "packaging/openwrt/adshield-r4.pem").read_text()
+        self.assertIn(hashlib.sha256(manifest).hexdigest(), (REPO / "install.sh").read_text())
+        for name in ["install.sh", "packaging/openwrt/manage.sh"]:
+            self.assertEqual((REPO / name).read_text().count(key), 1)
+        manager = (REPO / "packaging/openwrt/manage.sh").read_bytes()
+        self.assertIn(hashlib.sha256(manager).hexdigest() + "  manage.sh", manifest.decode().splitlines())
+
     def test_sha_checks(self):
         payload = b"local test package"
         digest = hashlib.sha256(payload).hexdigest()
         for variant in ("curl", "wget", "corrupt", "duplicate", "api", "pinned"):
             with self.subTest(variant=variant):
-                version = "0.1.0-r3" if variant == "pinned" else "0.1.0-r4"
+                version = "0.1.0-r4" if variant == "pinned" else "0.1.0-r5"
                 row = f"{digest}  adshield_{version}_x86_64.ipk\n"
                 data = (row * (2 if variant == "duplicate" else 1)).encode()
                 (self.root / "manifest").write_bytes(data)

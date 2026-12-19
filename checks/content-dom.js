@@ -29,6 +29,16 @@ async (contentScript) => {
   document.body.insertAdjacentHTML('beforeend', '<div id="later" class="ad">dynamic</div>');
   await sleep(1800);
   assert(!visible('later'), 'dynamic banner');
+  const later = document.getElementById('later');
+  later.style.display = 'flex';
+  await sleep(900);
+  assert(!visible('later'), 'reused banner was displayed again');
+  later.innerHTML = '<form><input></form>';
+  await sleep(900);
+  assert(visible('later') && later.style.display === 'flex', 'reused payment form hidden');
+  later.textContent = 'banner';
+  await sleep(900);
+  assert(!visible('later'), 'ad returned after checkout');
   listener({type:'rules', selectors:[]});
   assert(visible('later') && document.getElementById('banner').style.display === 'inline-block', 'style restore');
   listener({type:'rules', selectors:['.ad']});

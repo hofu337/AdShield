@@ -5,6 +5,22 @@ umask 077
 [ -f /etc/openwrt_release ] && [ "$(awk '/^Uid:/ {print $2}' /proc/self/status)" = 0 ] || {
   echo "OpenWrt/Kwrt root terminal required" >&2; exit 1
 }
+apk_release_key() {
+    mkdir -p "$1" || return 1
+    cat > "$1/adshield-r4.pem" <<'ADSHIELD_KEY'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA3Uh96xPJ0ogzr/8WuHQy
+hkPwEeZB98f4TsN2v+0y71Unf+9F8h4L6W4fmYYziwVV92zc7oOzcdeDnInmVt4n
+hc/kU9+a+wKenwK28Yuw6HqLuP22zQye82VqTYT0THC20ytHQtHKQI3gKh/JTtkm
+PgrPClSh8LogsSNZJIwQRkAogB4Kd7BOaMVdBfFOpU/DeMC5XoNZSf3EU3vIRBB+
+Vk0fYNZxUk0qtJHkAmzyT0HqvblUBSFmSXTik0pi9jqAV18pSj0D5TfIW3smpcmg
+Ai108IWKi/dWSjfFu65kVKwuMfSbc9ZOQf+wZaFZO3jX5PGyfLDrpbXqRarUuzIf
+wCyLbXc2rrO8QwL9ytToYRmHrJKptq9RVaP+IjOT4gqg/Vu4jWJ7fRXln7dp/i9s
+QCI2AnONb9HFjXeR+M/HbAgfsy06CGocBIdgL187N0Bv+xyBwesEt0gX6he8nEAr
+FyFkvL9p6rU9Tk1HYzUrDdwnXyfgi0qUEodwiTRB8XY1AgMBAAE=
+-----END PUBLIC KEY-----
+ADSHIELD_KEY
+}
 case "${1:-}" in
   install|upgrade)
     [ "$#" = 3 ] || { echo 'Expected package path and SHA256 value' >&2; exit 2; }
@@ -25,7 +41,12 @@ case "${1:-}" in
     fi
     case "$pkg" in
       *.ipk) opkg install "$pkg" ;;
-      *.apk) apk --no-network add --allow-untrusted "$pkg" ;;
+      *.apk)
+        keys=$(mktemp -d /tmp/adshield-keys.XXXXXX)
+        trap 'rm -rf "$keys"' EXIT
+        apk_release_key "$keys"
+        apk --no-network --keys-dir "$keys" verify "$pkg"
+        apk --no-network --keys-dir "$keys" add "$pkg" ;;
     esac
     ;;
   remove)

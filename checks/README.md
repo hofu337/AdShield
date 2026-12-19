@@ -1,8 +1,24 @@
 # AdShield 验收与复验
 
-[最初的环境检测记录](original-checks.md)仅记录取得源码前的情况。[当前验证摘要](../docs/validation.md)和独立报告包记录 r3 结果。以下命令在项目根目录执行。
+[最初的环境检测记录](original-checks.md)仅记录取得源码前的情况。[历史验证摘要](../docs/validation.md)和独立报告包记录 r3 结果。以下命令在项目根目录执行。
 
-SSH 一键安装的在线下载、虚拟机安装与回滚结果、测试边界和复验命令见[安装器验证](../docs/ssh-validation.md)。
+[r4 测试报告](../docs/compatibility.md)和[设备清单](../docs/devices.md)记录当前验证范围。[r3 安装器验证](../docs/ssh-validation.md)作为历史记录保留。
+
+### r4 安装器复验
+
+使用以下命令复验所有公开附件。虚拟机测试需要准备单独的 r4 附件目录和只包含这一版对象的 API 数组，保留原始文件名。虚拟机不连接外网，下载在客机内用本地文件回放，注入错误之前会实际运行包管理器。镜像与 QEMU 准备方式见下文。
+
+```sh
+python3 -B checks/verify_release_assets.py --report /tmp/adshield-r4-assets.json
+curl -q -fsS https://api.github.com/repos/hofu337/AdShield/releases/tags/v0.1.0-r4 | python3 -c 'import json, sys; print(json.dumps([json.load(sys.stdin)]))' > r4.json
+python3 -B checks/installer_vm.py 24.10.5 amd64 ../assets-r4 r4.json --fetch wget
+python3 -B checks/installer_vm.py 25.12.0 arm64 ../assets-r4 r4.json --fetch curl --upgrade-from ../r3/packages
+python3 -B checks/installer_vm.py SNAPSHOT amd64 ../assets-r4 r4.json --fetch wget --no-luci
+```
+
+对 24.10.5 和 25.12.0，`arch` 还可选 `armv7`、`mips`、`mipsle`，对应环境变量 `QEMU_ARMV7`、`QEMU_MIPS`、`QEMU_MIPSLE`。分别使用 armsr/armv7、malta/be 和 malta/le 的内核与 ext4 根文件系统。Malta 的 IDE 数据盘使用临时写时复制层。客机验证无网络路由，仅允许回环和处于关闭状态的内核虚拟 hwsim0。
+
+滚动快照可能已更新。需要对应 [VM-SHA256SUMS](VM-SHA256SUMS) 的镜像，请勿绕过摘要校验。
 
 ## 本机测试
 
@@ -58,10 +74,10 @@ python3 -B checks/isolated_vm.py 24.10.5 arm64 ../packages --external
 # 复验含自动黑名单的测试需要准备下述两份已校验的规则快照
 python3 -B checks/isolated_vm.py 24.10.5 amd64 ../packages --fixtures /absolute/path/to/fixtures
 # 升级测试额外指定一份旧版 packages 目录
-python3 -B checks/isolated_vm.py 25.12.0 amd64 ../packages /path/to/r2/packages --fixtures /absolute/path/to/fixtures
+python3 -B checks/isolated_vm.py 25.12.0 amd64 ../packages --fixtures /absolute/path/to/fixtures
 ```
 
-- 每个软件包根目录须包含对应的 SHA256SUMS。程序只读取目标格式和架构的唯一包。升级测试使用上次发布的 r2 目录。旧版 [openwrt_vm.py](openwrt_vm.py) 保留用于简化的 x86_64 冒烟测试。
+- 每个软件包根目录须包含对应的 SHA256SUMS。程序只读取目标格式和架构的唯一包。旧版 APK 未签名。升级验证请使用上方 installer_vm.py 的 --upgrade-from 参数。旧版 [openwrt_vm.py](openwrt_vm.py) 保留用于简化的 x86_64 冒烟测试。
 - `--fixtures` 指向含 awa.txt 和 hgz.txt 的目录，须与 [RULE-SHA256SUMS](RULE-SHA256SUMS) 和客户机内置摘要完全相符。规则源会变化，交付保留订阅设置和摘要，未再分发第三方清单。缺少快照时省略该选项，程序会明确跳过订阅自动黑名单检查。报告中的六组安装及四组升级均加载了两份快照。
 - 标准测试要求输出 ADSHIELD_GUEST_OK 和 ADSHIELD_VM_OK。外部模式只验证 Linux 可执行文件，要求 ADSHIELD_EXTERNAL_BINARY_OK。不会在 OpenWrt 运行爱快配套的 systemd 安装脚本。
 
@@ -74,8 +90,8 @@ python3 -B checks/audit.py ../packages ../reports > measurements.csv
 cmp measurements.csv ../reports/measurements.csv
 ```
 
-## r3 升级兼容性与查找基准
+## r4 升级兼容性与查找基准
 
-使用相同主机工具链分别从 r2、r3 源码根目录执行 `go build -trimpath -o /path/to/对应版本 .`。再在 r3 源码根目录运行 `python3 -B checks/upgrade_state.py /path/to/r2 /path/to/r3`。此测试在临时目录创建私有状态，验证修改后的密码、密钥、设置、订阅开关、手动规则和旧版备份恢复，不读取生产配置。
+使用相同主机工具链分别从 r3、r4 源码根目录执行 `go build -trimpath -o /path/to/对应版本 .`。再在 r4 源码根目录运行 `python3 -B checks/upgrade_state.py /path/to/r3 /path/to/r4`。此测试在临时目录创建私有状态，验证修改后的密码、密钥、设置、订阅开关、手动规则和旧版备份恢复，不读取生产配置。
 
 在已准备固定规则快照的环境执行 `ADSHIELD_LIST_DIR=/path/to/fixtures go test -run '^$' -bench='TwoFeeds|Lookup100K' -benchmem -count=3 ./engine`。TwoFeeds 每个子测试重复查询一个域名，主要衡量缓存已命中的决策开销。快照版本见 RULE-SHA256SUMS。订阅变化可能改变个别基准域名的预期结果。

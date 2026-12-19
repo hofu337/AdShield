@@ -20,7 +20,7 @@ import tarfile
 import tempfile
 import time
 
-from isolated_vm import HERE, package, sha, verify
+from isolated_vm import HERE, ROUTER_ARCH, package, sha, verify
 
 
 # Only served inside a freshly booted guest. Log the exact requested URLs.
@@ -45,7 +45,7 @@ case "$url" in
         id=${url##*/}
         case "$id" in ''|*[!0-9]*) exit 90 ;; esac
         src=$(jsonfilter -i /tmp/releases.json -e "@[0].assets[@.id=$id].name") ;;
-    https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/*)
+    https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/*)
         src=${url##*/} ;;
     http://127.0.0.1:*|http://127.0.0.1/*) exec /usr/bin/wget -q -O "$out" "$url" ;;
     *) echo "Unexpected URL $url" >&2; exit 88 ;;
@@ -82,7 +82,18 @@ exec "$REAL_MANAGER" "$@"
 
 GUEST = r'''#!/bin/sh
 set -eu
-test "$PWD" = /tmp && test -b /dev/vdb && test "$(ls /sys/class/net)" = lo || exit 97
+test "$PWD" = /tmp && test -b /dev/vdb || exit 97
+# Malta images include the mac80211 simulator even with QEMU -nic none.
+test -d /sys/class/net/lo && test -z "$(ip route show)" || exit 97
+for iface in /sys/class/net/*; do
+    case "$iface" in
+        */lo) ;;
+        */hwsim0)
+            test "$(readlink -f "$iface")" = /sys/devices/virtual/net/hwsim0 &&
+                test "$(cat "$iface/operstate")" = down || exit 97 ;;
+        *) exit 97 ;;
+    esac
+done
 cat /etc/openwrt_release
 menu=/usr/share/luci/menu.d/luci-app-adshield.json
 view=/www/luci-static/resources/view/adshield.js
@@ -95,7 +106,7 @@ mkdir /tmp/replay
 cp /tmp/fetch /tmp/replay/"$fetch"
 cp /tmp/manager /tmp/replay/"$manager"
 chmod 755 /tmp/replay/*
-run() { PATH=/tmp/replay:$PATH sh /tmp/install.sh "$@"; }
+run() { PATH=/tmp/replay:$PATH sh /tmp/install.sh "$@" ${NO_LUCI:-}; }
 version() {
     if test "$manager" = apk; then
         apk --no-network list --installed adshield 2>/dev/null | grep -F "adshield-$1 "
@@ -130,6 +141,7 @@ service_ok() {
     localhost_answer 127.0.0.1:5354
 }
 luci_ok() {
+    if [ -n "${NO_LUCI:-}" ]; then test ! -e "$menu" && test ! -e "$view"; return; fi
     test -s "$view"
     test "$(jsonfilter -i "$menu" -e '@["admin/services/adshield"].action.path')" = adshield
     wget -q -O page.js http://127.0.0.1/luci-static/resources/view/adshield.js
@@ -177,7 +189,10 @@ fail_install() {
 }
 # Establish that the stock resolver is already answering before installation.
 wait_for_resolver
-sha256sum /etc/config/network /etc/config/dhcp /etc/config/firewall /etc/config/luci /etc/config/uhttpd >config.sha
+sha256sum /etc/config/network /etc/config/dhcp /etc/config/firewall > config.sha
+for conf in /etc/config/luci /etc/config/uhttpd; do
+    if test -f "$conf"; then sha256sum "$conf" >>config.sha; fi
+done
 absent
 run check
 absent
@@ -188,7 +203,7 @@ test ! -f manager-called
 rm tamper
 absent
 echo 'PASS corrupted package rejected before package manager'
-if test "$#" = 5; then
+if test "$#" = 6; then
     old=$4
     digest=$5
     echo "$digest  $old" | sha256sum -c -
@@ -198,11 +213,11 @@ if test "$#" = 5; then
         opkg install "./$old"
     fi
     sleep 5
-    version 0.1.0-r2
+    version "$6"
     service_ok
     digest_state
     fail_install update --rollback-package "/tmp/$old" "$digest"
-    version 0.1.0-r2
+    version "$6"
     service_ok
     sha256sum -c state.sha
     unmodified
@@ -216,12 +231,12 @@ else
     echo 'PASS rolled back failed fresh install'
     run
 fi
-version 0.1.0-r3
+version 0.1.0-r4
 if test "$fetch" = wget; then
     id=$(jsonfilter -i /tmp/releases.json -e "@[0].assets[@.name='$pkg'].id")
     grep -Fxq "https://api.github.com/repos/hofu337/AdShield/releases/assets/$id" fetched
 else
-    grep -Fxq "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r3/$pkg" fetched
+    grep -Fxq "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/$pkg" fetched
 fi
 service_ok
 luci_ok
@@ -229,11 +244,15 @@ unmodified
 digest_state
 echo 'PASS install, service, DNS and console'
 run update
-version 0.1.0-r3
+version 0.1.0-r4
 service_ok
 luci_ok
 sha256sum -c state.sha
 echo 'PASS same-version update preserves configuration'
+pid=$(pidof adshield)
+run auto-update
+test "$(pidof adshield)" = "$pid"
+echo 'PASS scheduled same-version check did not restart service'
 run uninstall
 absent
 sha256sum -c state.sha
@@ -242,7 +261,7 @@ echo 'PASS uninstalled and retained configuration'
 '''
 
 
-def exercise(proc, argv):
+def exercise(proc, argv, device):
     def wait(pattern, seconds):
         deadline = time.monotonic() + seconds
         data = b''
@@ -268,7 +287,7 @@ def exercise(proc, argv):
     time.sleep(4)
     send('')
     wait(rb'root@[^#]*#', 50)
-    send('sleep 6; cd /tmp && tar xf /dev/vdb && sh guest ' + ' '.join(argv) + '; echo FINISHED-$?-END')
+    send('sleep 6; cd /tmp && tar xf /dev/' + device + 'b && sh guest ' + ' '.join(argv) + '; echo FINISHED-$?-END')
     result = wait(rb'FINISHED-(\d+)-END', 300)
     if result[1] != b'0':
         raise RuntimeError('installer guest failed with code ' + result[1].decode())
@@ -276,16 +295,16 @@ def exercise(proc, argv):
 
 def payload(archive, args):
     root = args.release
-    suffix = '.apk' if args.version.startswith('25.') else '.ipk'
-    arch = 'aarch64_generic' if args.arch == 'arm64' else 'x86_64'
-    name = f'adshield-{arch}-0.1.0-r3.apk' if suffix == '.apk' else f'adshield_0.1.0-r3_{arch}.ipk'
+    suffix = '.apk' if args.version == 'SNAPSHOT' or args.version.startswith('25.') else '.ipk'
+    arch = ROUTER_ARCH[args.arch]
+    name = f'adshield-{arch}-0.1.0-r4.apk' if suffix == '.apk' else f'adshield_0.1.0-r4_{arch}.ipk'
     current = root/name
     verify(current, root, root/'SHA256SUMS')
     if sha(root/'SHA256SUMS') != sha(HERE.parent/'SHA256SUMS'):
-        raise ValueError('Release checksums differ from committed r3 file')
+        raise ValueError('Release checksums differ from committed r4 file')
     metadata = json.loads(args.api.read_text())
-    if len(metadata) != 1 or metadata[0]['tag_name'] != 'v0.1.0-r3':
-        raise ValueError('Expected an r3-only release API fixture')
+    if len(metadata) != 1 or metadata[0]['tag_name'] != 'v0.1.0-r4':
+        raise ValueError('Expected an r4-only release API fixture')
     for item in (root/'SHA256SUMS', current):
         assets = [a for a in metadata[0]['assets'] if a['name'] == item.name]
         if len(assets) != 1 or assets[0]['digest'] != 'sha256:' + sha(item):
@@ -299,11 +318,15 @@ def payload(archive, args):
             tar.add(src, arcname=dst, recursive=False)
         if args.upgrade_from:
             old = package(args.upgrade_from, args.version, args.arch, False)
-            if '0.1.0-r2' not in old.name:
-                raise ValueError('Upgrade fixture must be r2')
+            old_version = re.search(r'0[.]1[.]0-r[23](?=[_.])', old.name)
+            if not old_version:
+                raise ValueError('Upgrade fixture must be r2 or r3')
             tar.add(old, arcname=old.name, recursive=False)
-            argv.extend((old.name, sha(old)))
-        for filename, contents in [('guest', GUEST), ('fetch', FETCH), ('manager', MANAGER)]:
+            argv.extend((old.name, sha(old), old_version[0]))
+        guest = GUEST.replace('/dev/vdb', '/dev/sdb') if args.arch.startswith('mips') else GUEST
+        if args.no_luci:
+            guest = 'NO_LUCI=--no-luci\n' + guest
+        for filename, contents in [('guest', guest), ('fetch', FETCH), ('manager', MANAGER)]:
             content = contents.encode()
             entry = tarfile.TarInfo(filename)
             entry.size = len(content)
@@ -313,17 +336,28 @@ def payload(archive, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('version', choices=['22.03.7', '23.05.6', '24.10.5', '25.12.0'])
-    parser.add_argument('arch', choices=['amd64', 'arm64'])
-    parser.add_argument('release', type=Path, help='Flat r3 assets directory including SHA256SUMS')
-    parser.add_argument('api', type=Path, help='GitHub releases?per_page=100 JSON, r3 only')
+    parser.add_argument('version', choices=['SNAPSHOT', '22.03.7', '23.05.6', '24.10.5', '25.12.0'])
+    parser.add_argument('arch', choices=ROUTER_ARCH)
+    parser.add_argument('release', type=Path, help='Flat r4 assets directory including SHA256SUMS')
+    parser.add_argument('api', type=Path, help='GitHub releases?per_page=100 JSON, filtered to r4 only')
     parser.add_argument('--fetch', choices=['curl', 'wget'], default='wget')
-    parser.add_argument('--upgrade-from', type=Path, help='r2 packages directory and SHA256SUMS')
+    parser.add_argument('--upgrade-from', type=Path, help='r2 or r3 packages directory and SHA256SUMS')
+    parser.add_argument('--no-luci', action='store_true', help='Exercise a headless OpenWrt snapshot')
     args = parser.parse_args()
-    arm = args.arch == 'arm64'
+    arm = args.arch in ('armv7', 'arm64')
+    malta = args.arch.startswith('mips')
+    board, env, emulator, cpu = {
+        'amd64': ('x86-64', 'QEMU_X86', 'x86_64', 'max'),
+        'arm64': ('armsr-armv8', 'QEMU_ARM', 'aarch64', 'cortex-a72'),
+        'armv7': ('armsr-armv7', 'QEMU_ARMV7', 'arm', 'cortex-a15'),
+        'mips': ('malta-be', 'QEMU_MIPS', 'mips', '24Kf'),
+        'mipsle': ('malta-le', 'QEMU_MIPSLE', 'mipsel', '24Kf'),
+    }[args.arch]
     vm = Path(os.getenv('VM_IMAGES', HERE)).resolve()
-    name = f"openwrt-{args.version}-{'armsr-armv8' if arm else 'x86-64'}-generic"
-    kernel, image = vm/(name+'-kernel.bin'), vm/(name+'-ext4-rootfs.img.gz')
+    prefix = 'openwrt-' if args.version == 'SNAPSHOT' else f'openwrt-{args.version}-'
+    name = prefix + board
+    kernel = vm/(name + ('-vmlinux.elf' if malta else '-generic-kernel.bin'))
+    image = vm/(name + ('-rootfs-ext4.img.gz' if malta else '-generic-ext4-rootfs.img.gz'))
     for path in (kernel, image):
         verify(path, vm, HERE/'VM-SHA256SUMS')
     with tempfile.TemporaryDirectory(prefix='adshield-installer-') as temp:
@@ -333,16 +367,21 @@ def main():
         argv = payload(archive, args)
         with gzip.open(image) as src, disk.open('wb') as dest:
             shutil.copyfileobj(src, dest)
-        qemu = os.getenv('QEMU_ARM', 'qemu-system-aarch64') if arm else os.getenv('QEMU_X86', 'qemu-system-x86_64')
-        cmd = [qemu, '-machine', 'virt,accel=tcg' if arm else 'pc,accel=tcg', '-cpu',
-               'cortex-a72' if arm else 'max', '-m', '384', '-smp', '2', '-no-reboot',
+        qemu = os.getenv(env, 'qemu-system-' + emulator)
+        machine = 'malta' if malta else ('virt' if arm else 'pc')
+        device, bus = ('sd', 'ide') if malta else ('vd', 'virtio')
+        console = 'ttyAMA0' if arm else 'ttyS0'
+        # Malta's IDE disk needs a writable overlay. Keep the payload immutable.
+        payload_mode = 'snapshot=on' if malta else 'readonly=on'
+        cmd = [qemu, '-machine', machine + ',accel=tcg', '-cpu', cpu,
+               '-m', '256' if malta else '384', '-smp', '1' if malta else '2', '-no-reboot',
                '-display', 'none', '-serial', 'stdio', '-monitor', 'none', '-nic', 'none',
-               '-kernel', kernel.name, '-append', 'root=/dev/vda rootwait rw console=' + ('ttyAMA0' if arm else 'ttyS0'),
-               '-drive', f'file={disk},if=virtio,format=raw',
-               '-drive', f'file={archive},if=virtio,format=raw,readonly=on']
+               '-kernel', kernel.name, '-append', f'root=/dev/{device}a rootwait rw console={console}',
+               '-drive', f'file={disk},if={bus},format=raw',
+               '-drive', f'file={archive},if={bus},format=raw,{payload_mode}']
         proc = subprocess.Popen(cmd, cwd=vm, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
-            exercise(proc, argv)
+            exercise(proc, argv, device)
         finally:
             if proc.poll() is None:
                 proc.terminate()

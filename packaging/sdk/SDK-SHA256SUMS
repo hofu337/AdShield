@@ -14,3 +14,5 @@ f01aa8a0a435567a51ef8c6173f8fea21f034d69fc7995ca0d00e593eacaf279 *openwrt-sdk-24
 7e45a85b4af8af53ff17ca610ad6a7df312568cb52b730f93a21a91899f33139 *openwrt-sdk-25.12.0-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
 3549daf11c183241448e965faa2859e26fba1a676a769bfadabba22b65c94696 *openwrt-sdk-25.12.0-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst
 8775b11b55bbc139af92abf692ea5248dfa364581fa0e97ee79f66ff24ce2c4d *openwrt-sdk-25.12.0-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+f978816eaae1368c22921b8aac579bb22c5ba63cd7905bf8227a652f9928c83b *openwrt-sdk-24.10.5-armsr-armv7_gcc-13.3.0_musl_eabi.Linux-x86_64.tar.zst
+8642c360ab223e8608e55a7d3ec8c50a5c28e329df9174bb6ee12a34a6fafbdd *openwrt-sdk-25.12.0-armsr-armv7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst

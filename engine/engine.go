@@ -52,6 +52,7 @@ type Engine struct {
 	log         []entry
 	next, limit int
 	progress    map[string]string
+	retries     map[string]retryState
 	history     map[string]*series
 	undo        map[string]ruleDelta
 }
@@ -104,7 +105,7 @@ func New(dir, upstream string) (*Engine, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	e := &Engine{dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
+	e := &Engine{dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		var kb uint64
 		if _, err = fmt.Sscanf(string(b), "MemTotal: %d", &kb); err == nil && kb <= 262144 {
@@ -198,6 +199,7 @@ func (e *Engine) Restore(b json.RawMessage) error {
 	e.learn = nil
 	e.recent = map[string]observationStamp{}
 	e.progress = map[string]string{}
+	clear(e.retries)
 	e.mu.Unlock()
 	e.due()
 	return nil

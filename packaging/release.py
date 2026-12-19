@@ -38,7 +38,7 @@ def main():
     checksums = dest / 'SHA256SUMS'
     if a.verify:
         build.require(inventory(dest) == checksums.read_text(), 'Release checksum mismatch')
-        print('Verified all 16 OpenWrt packages, 2 external packages and manage.sh')
+        print('Verified all 18 OpenWrt packages, 2 external packages and manage.sh')
         return
     if not a.seal:
         if a.sdk_root is None:

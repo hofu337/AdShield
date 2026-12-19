@@ -151,6 +151,7 @@ func (a *app) modelAction(data []byte) (any, error) {
 	if err := a.save(c); err != nil {
 		return nil, err
 	}
+	a.advice.forget(m.ID)
 	a.e.Log("config", "model "+req.Action+" "+m.ID)
 	return nil, nil
 }
@@ -166,7 +167,7 @@ func ask(m model, key string, names []string) (string, error) {
 	data, _ := json.Marshal(names)
 	prompt := "Return exactly OK"
 	if len(names) > 0 {
-		prompt = "Classify each domain in order as ad, normal, or unknown. Return only a JSON array of those strings, with no commentary. Data: " + string(data)
+		prompt = "Classify each domain in order as ad, normal, or unknown. Reserve ad for dedicated advertising or tracking endpoints. Mark shared infrastructure and ambiguous names unknown. A keyword alone is not evidence. Return only a JSON array of those strings, with no commentary. Data: " + string(data)
 	}
 	b, _ := json.Marshal(object{"model": m.Model, "messages": []object{{"role": "user", "content": prompt}}, "max_tokens": 256})
 	req, err := http.NewRequest("POST", m.URL, bytes.NewReader(b))
@@ -190,49 +191,116 @@ func ask(m model, key string, names []string) (string, error) {
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&out) != nil || len(out.Choices) == 0 {
 		return "", errors.New("model unavailable")
 	}
-	answer := strings.TrimSpace(out.Choices[0].Message.Content)
-	if len(names) == 0 {
+	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+}
+
+type modelRequest func(model, string, []string) (string, error)
+
+func parseAdvice(answer string, count int) ([]string, error) {
+	if count == 0 {
 		if !strings.EqualFold(answer, "OK") {
-			return "", errors.New("invalid test result")
+			return nil, errors.New("invalid test result")
 		}
-		return "ok", nil
+		return nil, nil
 	}
 	var labels []string
-	if json.Unmarshal([]byte(answer), &labels) != nil || len(labels) != len(names) {
-		return "", errors.New("invalid classification")
+	if json.Unmarshal([]byte(answer), &labels) != nil || len(labels) != count {
+		return nil, errors.New("invalid classification")
 	}
-	var summary []string
-	for i, v := range labels {
+	for _, v := range labels {
 		if v != "ad" && v != "normal" && v != "unknown" {
-			return "", errors.New("unrecognized label")
-		}
-		if v != "unknown" {
-			summary = append(summary, names[i]+"="+v)
+			return nil, errors.New("unrecognized label")
 		}
 	}
-	return fmt.Sprintf("advisory only (%d): %s", len(names), strings.Join(summary, ", ")), nil
+	return labels, nil
+}
+
+// A prediction is only a hint in the observation log. The DNS engine never
+// reads this cache. Bound the combined cache across all configured models.
+const adviceLimit = 512
+
+type adviceKey struct{ id, name string }
+type prediction struct {
+	label string
+	until time.Time
+}
+type providerFailure struct {
+	delay time.Duration
+	retry time.Time
+}
+type adviceCache struct {
+	labels   map[adviceKey]prediction
+	failures map[string]providerFailure
+}
+
+func (c *adviceCache) forget(id string) {
+	delete(c.failures, id)
+	for key := range c.labels {
+		if key.id == id {
+			delete(c.labels, key)
+		}
+	}
+}
+
+func (c *adviceCache) failed(id string, now time.Time) {
+	if c.failures == nil {
+		c.failures = make(map[string]providerFailure)
+	}
+	delay := min(15*time.Minute, max(30*time.Second, c.failures[id].delay*2))
+	c.failures[id] = providerFailure{delay, now.Add(delay)}
+}
+
+func (c *adviceCache) remember(id string, names, labels []string, now time.Time) {
+	if c.labels == nil {
+		c.labels = make(map[adviceKey]prediction)
+	}
+	for i, name := range names {
+		key := adviceKey{id, name}
+		if _, exists := c.labels[key]; !exists && len(c.labels) >= adviceLimit {
+			var oldest adviceKey
+			for k, entry := range c.labels {
+				if oldest.id == "" || entry.until.Before(c.labels[oldest].until) {
+					oldest = k
+				}
+			}
+			delete(c.labels, oldest)
+		}
+		ttl := 6 * time.Hour
+		if labels[i] == "unknown" {
+			ttl = time.Hour
+		}
+		c.labels[key] = prediction{labels[i], now.Add(ttl)}
+	}
+}
+
+func (m model) affordable() bool {
+	return !m.Paid || (m.Enabled && m.Cost > 0 && m.Spent+m.Cost <= m.Budget+1e-10)
+}
+
+func (a *app) call(id string, names []string) ([]string, int64, error) {
+	return a.requestLabels(id, names, ask)
 }
 
 // Charge the configured estimate before sending, even if the response is lost.
 // Hold the model lock but never the DNS or configuration lock during inference.
-func (a *app) call(id string, names []string) (string, int64, error) {
+func (a *app) requestLabels(id string, names []string, request modelRequest) ([]string, int64, error) {
 	a.mu.Lock()
 	c := a.cfg
 	c.Models = slices.Clone(c.Models)
 	i := slices.IndexFunc(c.Models, func(m model) bool { return m.ID == id })
 	if i < 0 {
 		a.mu.Unlock()
-		return "", 0, bad
+		return nil, 0, bad
 	}
 	m := c.Models[i]
-	if m.Paid && (!m.Enabled || m.Cost <= 0 || m.Spent+m.Cost > m.Budget+1e-10) {
+	if !m.affordable() || len(names) > 0 && !m.Enabled {
 		a.mu.Unlock()
-		return "", 0, conflict
+		return nil, 0, conflict
 	}
 	key, err := a.decrypt(m)
 	if err != nil {
 		a.mu.Unlock()
-		return "", 0, err
+		return nil, 0, err
 	}
 	if m.Paid {
 		m.Spent += m.Cost
@@ -242,14 +310,21 @@ func (a *app) call(id string, names []string) (string, int64, error) {
 	err = a.save(c)
 	a.mu.Unlock()
 	if err != nil {
-		return "", 0, err
+		return nil, 0, err
 	}
 	start := time.Now()
-	summary, err := ask(m, key, names)
+	answer, err := request(m, key, names)
+	var labels []string
+	if err == nil {
+		labels, err = parseAdvice(answer, len(names))
+	}
 	m.MS = time.Since(start).Milliseconds()
 	m.Status = "ok"
 	if err != nil {
 		m.Status = "failed"
+		a.advice.failed(id, time.Now())
+	} else {
+		delete(a.advice.failures, id)
 	}
 	a.e.Log("ai", fmt.Sprintf("%s %s %dms", id, m.Status, m.MS))
 	a.mu.Lock()
@@ -258,14 +333,43 @@ func (a *app) call(id string, names []string) (string, int64, error) {
 	c.Models = slices.Clone(c.Models)
 	c.Models[i] = m
 	if e := a.save(c); e != nil {
-		return "", m.MS, e
+		return nil, m.MS, e
 	}
-	return summary, m.MS, err
+	return labels, m.MS, err
 }
 
 var adCandidate = regexp.MustCompile(`^(ad|ads|adservice|adserver|adtrack|adclick|tracking|tracker|telemetry|analytics)([0-9]{0,3})$`)
 
+var adviceBase = regexp.MustCompile(`^[a-z0-9]+(-+[a-z0-9]+)*([.][a-z0-9]+(-+[a-z0-9]+)*)+$`)
+
+func adviceNames(input []string) []string {
+	var names []string
+	for _, raw := range input {
+		if len(raw) > 100 {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSuffix(raw, "."))
+		first, base, _ := strings.Cut(name, ".")
+		if !adCandidate.MatchString(first) || len(base) >= 64 || !adviceBase.MatchString(base) || slices.Contains(names, name) {
+			continue
+		}
+		_, icann := publicsuffix.PublicSuffix(name)
+		domain, err := publicsuffix.EffectiveTLDPlusOne(name)
+		if icann && err == nil && base == domain {
+			names = append(names, name)
+		}
+		if len(names) == 32 {
+			break
+		}
+	}
+	return names
+}
+
 func (a *app) advise(input []string) string {
+	return a.adviseUsing(input, ask)
+}
+
+func (a *app) adviseUsing(input []string, request modelRequest) string {
 	if !a.models.TryLock() {
 		return ""
 	}
@@ -273,32 +377,58 @@ func (a *app) advise(input []string) string {
 	a.mu.Lock()
 	ms := slices.Clone(a.cfg.Models)
 	a.mu.Unlock()
-	var names []string
-	for _, name := range input {
-		first, base, _ := strings.Cut(name, ".")
-		suffix, icann := publicsuffix.PublicSuffix(name)
-		domain, err := publicsuffix.EffectiveTLDPlusOne(name)
-		if icann && suffix != "" && err == nil && base == domain && adCandidate.MatchString(first) && len(domain) < 64 {
-			names = append(names, name)
-		}
-		if len(names) == 32 {
-			break
-		}
+	if len(ms) == 0 {
+		return ""
 	}
+	names := adviceNames(input)
 	if len(names) == 0 {
 		return ""
+	}
+	now := time.Now()
+	for k, p := range a.advice.labels {
+		if !p.until.After(now) {
+			delete(a.advice.labels, k)
+		}
 	}
 	tried := 0
 	for _, paid := range []bool{false, true} {
 		for _, m := range ms {
-			if !m.Enabled || m.Paid != paid || tried >= 3 {
+			if !m.Enabled || m.Paid != paid {
 				continue
 			}
-			tried++
-			result, _, err := a.call(m.ID, names)
-			if err == nil {
-				return result
+			// Keep a batch with a single model, including any cached labels.
+			var missing []string
+			// An insertion can evict an earlier hit. Keep those hits for this batch.
+			answers := make(map[string]string, len(names))
+			for _, name := range names {
+				if hit, ok := a.advice.labels[adviceKey{m.ID, name}]; ok {
+					answers[name] = hit.label
+				} else {
+					missing = append(missing, name)
+				}
 			}
+			if len(missing) > 0 {
+				if tried >= 3 || !m.affordable() || time.Now().Before(a.advice.failures[m.ID].retry) {
+					continue
+				}
+				tried++
+				labels, _, err := a.requestLabels(m.ID, missing, request)
+				if err != nil {
+					continue
+				}
+				for i, name := range missing {
+					answers[name] = labels[i]
+				}
+				a.advice.remember(m.ID, missing, labels, time.Now())
+			}
+			var summary []string
+			for _, name := range names {
+				v := answers[name]
+				if v != "unknown" {
+					summary = append(summary, name+"="+v)
+				}
+			}
+			return fmt.Sprintf("advisory only (%d): %s", len(names), strings.Join(summary, ", "))
 		}
 	}
 	if tried > 0 {

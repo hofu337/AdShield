@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0-r3"
+const version = "0.1.0-r4"
 
 type object = map[string]any
 type settings struct {
@@ -59,6 +59,7 @@ type app struct {
 	sessions   map[string]session
 	limits     map[string]throttle
 	models     sync.Mutex
+	advice     adviceCache // protected by models, never persisted
 	diagnostic chan struct{}
 	cpu        cpuSample
 }

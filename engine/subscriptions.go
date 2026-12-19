@@ -203,6 +203,7 @@ func (e *Engine) subscription(r request) error {
 	e.gcFeeds(p)
 	e.mu.Lock()
 	delete(e.progress, r.ID)
+	delete(e.retries, r.ID)
 	e.mu.Unlock()
 	if r.Action == "save" && r.Enabled && (p.Feeds[i].idx == nil || p.Feeds[i].Updated == 0) {
 		e.schedule(r.ID)
@@ -224,12 +225,39 @@ func (e *Engine) schedule(id string) bool {
 		return false
 	}
 }
+
+// Failed downloads never replace the last usable snapshot. A transient
+// network outage at boot gets four retries before the normal daily cycle.
+type retryState struct {
+	next     time.Time
+	attempts int
+}
+
+func (s retryState) failed(now time.Time) retryState {
+	delays := [...]time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
+	if s.attempts >= len(delays) {
+		return retryState{next: now.Add(24 * time.Hour)}
+	}
+	return retryState{next: now.Add(delays[s.attempts]), attempts: s.attempts + 1}
+}
+
 func (e *Engine) due() {
-	now := time.Now().Unix()
+	now := time.Now()
 	for _, f := range e.live.Load().Feeds {
-		if f.Enabled && (f.idx == nil || now-f.Updated >= 86400) {
-			e.schedule(f.ID)
+		if !f.Enabled {
+			continue
 		}
+		e.mu.Lock()
+		retry, waiting := e.retries[f.ID]
+		e.mu.Unlock()
+		if waiting {
+			if now.Before(retry.next) {
+				continue
+			}
+		} else if f.idx != nil && f.Updated <= now.Unix() && now.Unix()-f.Updated < 86400 {
+			continue
+		}
+		e.schedule(f.ID)
 	}
 }
 func (e *Engine) refresh() {
@@ -242,15 +270,23 @@ func (e *Engine) refresh() {
 			return
 		case <-ticker.C:
 			e.due()
-			ticker.Reset(time.Hour)
+			ticker.Reset(time.Minute)
 		case id := <-e.updates:
+			before := e.live.Load()
+			i := before.find(id)
 			err := e.download(id)
 			e.mu.Lock()
-			if err != nil {
-				e.progress[id] = "failed"
-				e.logLocked("error", "subscription "+id+" update failed")
-			} else {
-				delete(e.progress, id)
+			current := e.live.Load()
+			j := current.find(id)
+			if i >= 0 && j >= 0 && current.Feeds[j].Enabled && current.Feeds[j].URL == before.Feeds[i].URL {
+				if err != nil {
+					e.progress[id] = "failed"
+					e.retries[id] = e.retries[id].failed(time.Now())
+					e.logLocked("error", "subscription "+id+" update failed")
+				} else {
+					delete(e.progress, id)
+					delete(e.retries, id)
+				}
 			}
 			e.mu.Unlock()
 		}
@@ -456,8 +492,8 @@ func (p *policy) reindex() {
 		}
 	}
 	if !changed && p.unified != nil && retained == p.unified.feeds {
-		if previous != p.enabled {
-			p.countDomains()
+		if previous != p.enabled || p.enabled == 0 {
+			p.refreshMembership()
 		}
 		return
 	}
@@ -478,9 +514,29 @@ func (p *policy) reindex() {
 	}
 	merged.finish()
 	p.unified = merged
-	p.countDomains()
+	p.refreshMembership()
 }
-func (p *policy) countDomains() {
+func (p *policy) refreshMembership() {
+	// Keep manual and administrator-disabled records. Revoke active
+	// learned entries after their last corroborating evidence disappears.
+	// A missing cache on restore is inconclusive until refresh succeeds.
+	complete := true
+	for _, f := range p.Feeds {
+		if f.Enabled && f.idx == nil {
+			complete = false
+			break
+		}
+	}
+	if complete {
+		for name, r := range p.Black {
+			if r.Enabled && r.Source == "subscription" {
+				evidence := p.unified.lookup(name, fnv40(name))
+				if !trustedEvidence(evidence, p.enabled) {
+					delete(p.Black, name)
+				}
+			}
+		}
+	}
 	p.uniqueDomains = 0
 	for _, v := range p.unified.rows {
 		if (v.hash>>40)&p.enabled != 0 {

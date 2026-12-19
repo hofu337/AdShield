@@ -27,12 +27,16 @@ def verify(path, root, manifest):
         raise ValueError(f'missing or mismatched checksum for {path}')
 
 
+ROUTER_ARCH = {'amd64': 'x86_64', 'arm64': 'aarch64_generic', 'armv7': 'arm_cortex-a15_neon-vfpv4',
+               'mips': 'mips_24kc', 'mipsle': 'mipsel_24kc'}
+
+
 def package(root, version, arch, external):
     if external:
         pattern = 'ikuai/*-' + ('aarch64' if arch == 'arm64' else 'x86_64') + '.tar.gz'
     else:
-        cpu = 'aarch64_generic' if arch == 'arm64' else 'x86_64'
-        pattern = 'openwrt/' + cpu + ('/*.apk' if version.startswith('25.') else '/*.ipk')
+        cpu = ROUTER_ARCH[arch]
+        pattern = 'openwrt/' + cpu + ('/*.apk' if version == 'SNAPSHOT' or version.startswith('25.') else '/*.ipk')
     files = list(root.glob(pattern))
     if len(files) != 1 or not re.fullmatch('adshield[-a-zA-Z0-9_.]+', files[0].name):
         raise ValueError('expected exactly one valid package for ' + pattern)
@@ -87,7 +91,7 @@ def exercise(proc, args, pkg, old, binary_hash):
     else:
         check(f'sh manage.sh install ./{pkg.name} {sha(pkg)}')
     query = 'apk --no-network list --installed adshield' if pkg.suffix == '.apk' else 'opkg status adshield'
-    check(query + ' | grep -F 0.1.0-r3')
+    check(query + ' | grep -F 0.1.0-r4')
     check('sleep 6; /etc/init.d/adshield enabled && /etc/init.d/adshield status && adshield -version')
     check('id adshield && grep -E "^(Uid|VmRSS|VmHWM)" /proc/$(pidof adshield)/status && sha256sum -c net.sha')
     check('wget -qO /tmp/landing http://127.0.0.1:8088/ && grep -qi html /tmp/landing')

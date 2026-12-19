@@ -16,8 +16,9 @@ say() { printf '%s\n' "$*"; }
 warn() { say "提示：$*" >&2; }
 die() { say "错误：$*" >&2; exit 1; }
 help_text() {
-    say '广告卫士 · 用法：sh install.sh [install | update | uninstall | check] [--no-luci]'
+    say '广告卫士 · 用法：sh install.sh [install | update | auto-update | uninstall | check] [--no-luci]'
     say '默认安装。update 升级，uninstall 卸载并保留配置，check 只检查并下载校验。'
+    say 'auto-update 供定时任务使用，只升级正在运行且启用了开机启动的服务，仅接受正式版。'
     say '旧包未发布时可随升级指定 --rollback-package 旧包路径 可信SHA256。'
 }
 need() { for cmd in "$@"; do command -v "$cmd" >/dev/null 2>&1 || die "缺少命令 $cmd，请先补齐系统依赖。"; done; }
@@ -26,65 +27,79 @@ field() {
     awk -F= -v key="$2" '$1==key {v=substr($0,length(key)+2); gsub(/["\047\r]/,"",v); print v; exit}' "$1"
 }
 platform() {
-    [ "$(uname -s)" = Linux ] && [ -r /etc/openwrt_release ] && [ -f /etc/rc.common ] ||
+    local id='' osid='' arch2='' release2='' native='' arches='' apk_arch='' apk_cpu='' endian='' target=''
+    [ "$(uname -s)" = Linux ] && [ -f /etc/rc.common ] &&
+        { [ -r /etc/openwrt_release ] || [ -r /etc/os-release ]; } ||
         die '仅支持 OpenWrt、iStoreOS 及兼容 Kwrt。爱快请按 docs/ikuai.md 在独立 Linux 主机部署。'
     [ "$(awk '/^Uid:/ {print $2}' /proc/self/status)" = 0 ] || die '请使用路由器 root 账号执行。'
-    OS=$(field /etc/openwrt_release DISTRIB_ID)
-    RELEASE=$(field /etc/openwrt_release DISTRIB_RELEASE)
-    ARCH=$(field /etc/openwrt_release DISTRIB_ARCH)
-    case "$(printf '%s' "$OS" | tr A-Z a-z)" in
+    OS='' RELEASE='' ARCH=''
+    if [ -r /etc/openwrt_release ]; then
+        OS=$(field /etc/openwrt_release DISTRIB_ID)
+        RELEASE=$(field /etc/openwrt_release DISTRIB_RELEASE)
+        ARCH=$(field /etc/openwrt_release DISTRIB_ARCH)
+        target=$(field /etc/openwrt_release DISTRIB_TARGET)
+    fi
+    if [ -r /etc/os-release ]; then
+        osid=$(field /etc/os-release ID | tr A-Z a-z)
+        arch2=$(field /etc/os-release OPENWRT_ARCH)
+        release2=$(field /etc/os-release VERSION_ID)
+        [ -n "$OS" ] || OS=$osid
+        [ -n "$RELEASE" ] || RELEASE=$release2
+        [ -n "$ARCH" ] || ARCH=$arch2
+    fi
+    id=$(printf '%s' "$OS" | tr A-Z a-z)
+    case "$id" in
         openwrt|istoreos|kwrt) ;;
         *) die "无法确认系统兼容性：$OS。爱快旁路请查看 docs/ikuai.md。" ;;
     esac
-    if [ -r /etc/os-release ]; then
-        case "$(field /etc/os-release ID)" in istoreos|iStoreOS) OS=iStoreOS ;; esac
-        [ -n "$ARCH" ] || ARCH=$(field /etc/os-release OPENWRT_ARCH)
-        [ -n "$RELEASE" ] || RELEASE=$(field /etc/os-release VERSION_ID)
-    fi
+    case "$osid" in
+        ''|openwrt|"$id") ;;
+        istoreos|kwrt) [ "$id" = openwrt ] || die '两个固件标识不一致。'; id=$osid ;;
+        *) die '系统标识与 OpenWrt 固件不一致。' ;;
+    esac
+    case "$id" in istoreos) OS=iStoreOS ;; kwrt) OS=Kwrt ;; openwrt) OS=OpenWrt ;; esac
     CPU=$(uname -m)
-    say "系统：$OS $RELEASE，处理器：$CPU"
-    op=0 apkdb=0
-    if [ -f /usr/lib/opkg/status ] && command -v opkg >/dev/null; then op=1; fi
-    if [ -f /lib/apk/db/installed ] && command -v apk >/dev/null; then apkdb=1; fi
+    say "系统：$OS $RELEASE，处理器：$CPU，固件目标：${target:-未知}"
+    # Never infer the package format from a release number. Forks can retain
+    # opkg, and an opkg compatibility wrapper may coexist with the apk binary.
+    local op=0 apkdb=0
+    if [ -s /usr/lib/opkg/status ] && command -v opkg >/dev/null; then op=1; fi
+    if [ -s /lib/apk/db/installed ] && command -v apk >/dev/null; then apkdb=1; fi
     case "$op:$apkdb" in
         1:0) PM=opkg ;;
         0:1) PM=apk ;;
         *) die '未找到唯一有效的 opkg 或 apk 软件包数据库。' ;;
     esac
     [ "$ACTION" != uninstall ] || return 0
-    series=$(printf '%s\n' "$RELEASE" | awk -F. '$1~/^[0-9]+$/ && $2~/^[0-9]+$/ {print $1"."$2}')
-    case "$series:$PM" in
-        22.03:opkg|23.05:opkg|24.10:opkg|25.12:apk) ;;
-        *) die "未验证的固件系列或包管理器组合：$RELEASE / $PM。已停止，禁止强装。" ;;
-    esac
+    printf '%s\n' "$RELEASE" | grep -Eiq '^(SNAPSHOT|(22\.03|23\.05|24\.10|25\.12)(\.[0-9]+)?(-SNAPSHOT|-rc[0-9]+)?([_-][0-9]{6,14})?)$' ||
+        die "未验证的固件版本：$RELEASE。已停止，禁止强装。"
+    [ -z "$arch2" ] || [ "$ARCH" = "$arch2" ] || die "固件架构冲突：$ARCH / $arch2。"
     if [ "$PM" = opkg ]; then
-        arches=$(opkg print-architecture | awk '$1=="arch" && $2!="all" && $2!="noarch" {print $2}')
-        [ -n "$ARCH" ] || ARCH=$arches
+        arches=$(opkg print-architecture | awk '$1=="arch" && $2!="all" && $2!="noarch" && $3+0>0 {print $2}')
+        native=$(opkg status libc 2>/dev/null | awk '$1=="Architecture:"{a=$2} $1=="Status:" && $NF=="installed"{ok=1} END{if(ok) print a}')
+        [ -n "$ARCH" ] || ARCH=$native
         printf '%s\n' "$arches" | grep -Fxq "$ARCH" || die "opkg 不接受固件架构 $ARCH。"
     else
         apk --version 2>&1 | grep -q 'apk-tools 3[.]' || die '需要 OpenWrt apk-tools 3.x。'
         apk_cpu=$(apk --print-arch) || die '读取 apk 处理器架构失败。'
         native=$(apk --no-network list --installed libc 2>/dev/null | awk '$1~/^libc-[0-9]/ {print $2; exit}')
+        [ -n "$ARCH" ] || ARCH=$native
         if [ -r /etc/apk/arch ]; then
             apk_arch=$(awk 'NF {print $1; exit}' /etc/apk/arch)
             case "$apk_arch" in
                 ''|"$ARCH"|"$apk_cpu") ;;
-                *) [ -z "$ARCH" ] || die "apk 配置架构 $apk_arch 与固件 $ARCH 不符。" ;;
+                *) die "apk 配置架构 $apk_arch 与固件 $ARCH 不符。" ;;
             esac
-            if [ "$apk_arch" = "$apk_cpu" ] && [ -n "$native" ]; then apk_arch=$native; fi
-            [ -n "$ARCH" ] || ARCH=$apk_arch
         fi
-        [ -n "$ARCH" ] || ARCH=$native
-        [ -n "$ARCH" ] || ARCH=$apk_cpu
-        case "$native" in ''|noarch|all|"$ARCH") ;; *) die "libc 包架构 $native 与固件 $ARCH 不符。" ;; esac
         case "$apk_cpu:$ARCH" in
-            "$ARCH:$ARCH"|aarch64:aarch64_*|arm*:arm_*|mipsel:mipsel_*|mips:mips_*) ;;
+            "$ARCH:$ARCH"|aarch64:aarch64_*|armv7*:arm_*|arm:arm_*|mipsel:mipsel_*|mips:mips_*) ;;
             *) die "apk 架构 $apk_cpu 与固件 $ARCH 不符。" ;;
         esac
     fi
+    [ -n "$native" ] && [ "$native" = "$ARCH" ] || die "libc 包架构 ${native:-未知} 与固件 $ARCH 不符，无法安全安装。"
     case "$CPU:$ARCH" in
         x86_64:x86_64|aarch64:aarch64_generic|aarch64:aarch64_cortex-a53|aarch64:aarch64_cortex-a72|aarch64:aarch64_cortex-a76) ;;
-        armv7l:arm_cortex-a7_neon-vfpv4|armv8l:arm_cortex-a7_neon-vfpv4|aarch64:arm_cortex-a7_neon-vfpv4) ;;
+        armv7l:arm_cortex-a15_neon-vfpv4|armv8l:arm_cortex-a15_neon-vfpv4|aarch64:arm_cortex-a15_neon-vfpv4|armv7l:arm_cortex-a7_neon-vfpv4|armv8l:arm_cortex-a7_neon-vfpv4|aarch64:arm_cortex-a7_neon-vfpv4) ;;
         mips*:mips_24kc|mips*:mipsel_24kc)
             need hexdump
             endian=$(hexdump -s 5 -n 1 -e '1/1 "%u"' /bin/busybox)
@@ -92,6 +107,7 @@ platform() {
         *) die "没有匹配 $CPU / $ARCH 的受支持安装包。不会跨架构安装。" ;;
     esac
     say "包管理器：$PM，软件包架构：$ARCH"
+    case "$RELEASE" in *[Ss][Nn][Aa][Pp][Ss][Hh][Oo][Tt]*) warn '检测到开发快照，已核对本机包数据库、libc 与固件架构。请保留管理通道。' ;; esac
 }
 
 valid_version() {
@@ -182,6 +198,9 @@ choose_release() {
         key=$(version_key "$ver")
         [ -z "$best" ] || [ "$key" \> "$best" ] || continue
         [ "$(jsonfilter -i "$WORK/list" -e "$part.draft")" = false ] || continue
+        if [ "$ACTION" = auto-update ]; then
+            [ "$(jsonfilter -i "$WORK/list" -e "$part.prerelease")" = false ] || continue
+        fi
         url="$BASE/$tag"
         urls=$(jsonfilter -i "$WORK/list" -e "$part.assets[@.state='uploaded'].browser_download_url") || continue
         printf '%s\n' "$urls" | grep -Fxq "$url/$(pkg_name "$ver")" || continue
@@ -210,11 +229,21 @@ fetch_package() {
     if [ "$ver" = 0.1.0-r3 ]; then
         verify_sha "$WORK/sums" 10c32d140c766e4566b9f727df031ebb5b18b18faee1df142cea517c0d02d8ae
     fi
+    if [ "$ver" = 0.1.0-r4 ]; then
+        verify_sha "$WORK/sums" f105aec249b4084f179ba05bd7c93019ca95dd409dc09c5f413c661fcb159525
+    fi
     verify_sha "$WORK/sums" "${mh#sha256:}"
     sum=$(awk -v name="$pkg" 'NF==2 && $2==name {count++;v=$1} END{if(count==1) print v}' "$WORK/sums")
     [ -n "$sum" ] && [ "sha256:$sum" = "$ph" ] || die '安装包摘要缺失、重复或与 GitHub 记录不一致。'
     download "$target/$pkg" "$out" "$pkg" "${6:-}"
     verify_sha "$out" "$sum"
+    if [ "$PM" = apk ]; then
+        case "$ver" in
+            0.1.0-r2|0.1.0-r3) [ "$out" = "${PREVIOUS:-}" ] || die '旧版未签名 APK 仅可用于校验后的回滚。' ;;
+            *) apk_release_key "$WORK/keys" && apk --no-network --keys-dir "$WORK/keys" verify "$out" ||
+                   die 'APK 签名校验失败，禁止安装。请确认使用最新官方脚本。' ;;
+        esac
+    fi
     say "$pkg 的 SHA-256 校验通过。"
 }
 
@@ -403,24 +432,63 @@ stage_previous() {
         fetch_package "$OLD" "$PREVIOUS" "$mh" "$ph" "$mid" "$pid"
     fi
 }
+apk_release_key() {
+    mkdir -p "$1" || return 1
+    cat > "$1/adshield-r4.pem" <<'ADSHIELD_KEY'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA3Uh96xPJ0ogzr/8WuHQy
+hkPwEeZB98f4TsN2v+0y71Unf+9F8h4L6W4fmYYziwVV92zc7oOzcdeDnInmVt4n
+hc/kU9+a+wKenwK28Yuw6HqLuP22zQye82VqTYT0THC20ytHQtHKQI3gKh/JTtkm
+PgrPClSh8LogsSNZJIwQRkAogB4Kd7BOaMVdBfFOpU/DeMC5XoNZSf3EU3vIRBB+
+Vk0fYNZxUk0qtJHkAmzyT0HqvblUBSFmSXTik0pi9jqAV18pSj0D5TfIW3smpcmg
+Ai108IWKi/dWSjfFu65kVKwuMfSbc9ZOQf+wZaFZO3jX5PGyfLDrpbXqRarUuzIf
+wCyLbXc2rrO8QwL9ytToYRmHrJKptq9RVaP+IjOT4gqg/Vu4jWJ7fRXln7dp/i9s
+QCI2AnONb9HFjXeR+M/HbAgfsy06CGocBIdgL187N0Bv+xyBwesEt0gX6he8nEAr
+FyFkvL9p6rU9Tk1HYzUrDdwnXyfgi0qUEodwiTRB8XY1AgMBAAE=
+-----END PUBLIC KEY-----
+ADSHIELD_KEY
+}
 package_add() {
     if [ "$PM" = opkg ]; then opkg install "$1"
-    else apk --no-network add --allow-untrusted "$1"; fi
+    elif [ "$1" = "${PREVIOUS:-}" ] && { [ "$OLD" = 0.1.0-r2 ] || [ "$OLD" = 0.1.0-r3 ]; }; then
+        # Historical releases predate signing. Only the staged, verified
+        # rollback file may use this path, never a new install or update.
+        apk --no-network add --allow-untrusted "$1"
+    else
+        apk --no-network --keys-dir "$WORK/keys" add "$1"
+    fi
 }
 package_del() {
     if [ "$PM" = opkg ]; then opkg remove adshield
     else apk --no-network del adshield; fi
 }
-stop_service() {
-    [ -x "$INIT" ] || return 0
-    "$INIT" stop >/dev/null 2>&1 || return 1
-}
-running() {
+service_pid() {
     local pid
     pid=$(ubus call service list '{"name":"adshield"}' 2>/dev/null |
         jsonfilter -q -e '@.adshield.instances.*.pid' 2>/dev/null) || return 1
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-    [ "$(readlink "/proc/$pid/exe")" = "$BIN" ]
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$BIN" ] || return 1
+    printf '%s\n' "$pid"
+}
+running() {
+    service_pid >/dev/null
+}
+stop_service() {
+    local previous tries=0
+    # procd can drop the instance before SIGTERM finishes flushing DNS state.
+    # Keep the original PID until the process exits, even if ubus loses it.
+    previous=$(service_pid) || previous=''
+    if [ ! -x "$INIT" ]; then [ -z "$previous" ]; return; fi
+    "$INIT" stop >/dev/null 2>&1 || return 1
+    while { [ -n "$previous" ] && [ -d "/proc/$previous" ]; } || running; do
+        if [ "$tries" -ge 12 ]; then
+            warn '广告卫士仍在运行，无法安全替换程序或配置。'
+            return 1
+        fi
+        sleep 1
+        tries=$((tries + 1))
+    done
+    return 0
 }
 healthy() {
     local tries=0
@@ -442,44 +510,48 @@ remember_state() {
 }
 snapshot() {
     if [ -d "$DATA" ]; then
+        if running; then die '服务仍在写入配置，已停止备份，未修改软件包。'; fi
         cp -a "$DATA" "$WORK/config.new" && mv "$WORK/config.new" "$WORK/config" || die '备份配置失败，未修改软件包。'
     fi
 }
-rollback() {
-    local bad=0 current
-    warn '操作未完成，正在恢复原有状态。'
-    luci_rollback || bad=1
+restore_installation() {
+    local current
     if [ "$CHANGING" = 1 ]; then
-        stop_service || :
+        stop_service || return 1
         current=$(installed)
         if [ -z "$OLD" ] || [ "$current" != "$OLD" ]; then
             if [ -n "$current" ] || [ -e "$INIT" ] || [ -e "$BIN" ]; then
-                package_del >>"$WORK/rollback.log" 2>&1 || bad=1
+                package_del >>"$WORK/rollback.log" 2>&1 || return 1
             fi
             if [ -n "$OLD" ]; then
-                package_add "$PREVIOUS" >>"$WORK/rollback.log" 2>&1 || bad=1
-                stop_service || :
+                package_add "$PREVIOUS" >>"$WORK/rollback.log" 2>&1 || return 1
+                stop_service || return 1
             fi
         fi
-        [ "$(installed)" = "$OLD" ] || bad=1
+        [ "$(installed)" = "$OLD" ] || return 1
     fi
     if [ "$ACTION" != uninstall ] && [ -d "$WORK/config" ]; then
-        stop_service || :
-        if [ -e "$DATA" ]; then mv "$DATA" "$WORK/failed-data" || bad=1; fi
-        if [ ! -e "$DATA" ]; then
-            cp -a "$WORK/config" "$DATA" || bad=1
-        fi
+        if running; then return 1; fi
+        if [ -e "$DATA" ]; then mv "$DATA" "$WORK/failed-data" || return 1; fi
+        cp -a "$WORK/config" "$DATA" || return 1
     fi
     if [ -n "$OLD" ]; then
-        if [ "$WAS_ON" = 1 ]; then "$INIT" enable || bad=1
-        else "$INIT" disable || bad=1; fi
+        if [ "$WAS_ON" = 1 ]; then "$INIT" enable || return 1
+        else "$INIT" disable || return 1; fi
         if [ "$WAS_UP" = 1 ]; then
-            if ! running; then "$INIT" start || bad=1; fi
-            healthy || bad=1
-        else stop_service || bad=1; fi
+            if ! running; then "$INIT" start || return 1; fi
+            healthy || return 1
+        else stop_service || return 1; fi
     elif [ -e "$BIN" ] || [ -e "$INIT" ]; then
-        bad=1
+        return 1
     fi
+    return 0
+}
+rollback() {
+    local bad=0
+    warn '操作未完成，正在恢复原有状态。'
+    luci_rollback || bad=1
+    restore_installation || bad=1
     if [ "$bad" = 0 ]; then
         warn '已回滚。保留配置目录及专用服务账号。'
     else
@@ -528,6 +600,13 @@ prepare() {
     fi
     remember_state
     if [ "$ACTION" = uninstall ]; then return 0; fi
+    if [ "$ACTION" = auto-update ]; then
+        if [ -z "$OLD" ] || [ "$WAS_ON" != 1 ] || [ "$WAS_UP" != 1 ]; then
+            say '自动更新跳过未安装、已停止或未设为开机启动的服务。'
+            exit 0
+        fi
+        if [ ! -e "$LUCI_MENU" ] && [ ! -e "$LUCI_VIEW" ]; then LUCI=0; fi
+    fi
     [ "$ACTION" != update ] || [ -n "$OLD" ] || die '尚未安装，请先执行安装命令。'
     need wc sha256sum netstat
     command -v curl >/dev/null || command -v wget >/dev/null || die '请先安装支持 HTTPS 的 curl 或 wget。'
@@ -535,11 +614,12 @@ prepare() {
     [ -f /lib/functions/network.sh ] && [ -x /sbin/procd ] || die '缺少 OpenWrt procd 或网络函数库。'
     if [ "$LUCI" = 1 ]; then luci_preflight || die 'LuCI 预检未通过。'; fi
     if [ ! -f "$DATA/admin.json" ]; then
-        netstat -ln > "$WORK/ports" || die '无法检查监听端口。'
-        if awk '$1~/^tcp/ && $4~/:8088$/ || $1~/^(tcp|udp)/ && $4~/^(127\.0\.0\.1|0\.0\.0\.0|::):5354$/ {busy=1} END{exit !busy}' "$WORK/ports"; then
+        netstat -lntu > "$WORK/ports" || die '无法检查监听端口。'
+        if awk '{sub(/%[^:]*:/,":",$4)}
+              $1~/^tcp/ && $4~/:8088$/ || $1~/^(tcp|udp)/ && $4~/^(127[.]0[.]0[.]1|0[.]0[.]0[.]0|::|\[::\]|[*]):5354$/ {busy=1} END{exit !busy}' "$WORK/ports"; then
             die '默认管理端口 8088 或本地 DNS 端口 5354 已占用。不会停止其他服务。'
         fi
-        if ! grep -Eq '^udp[^ ]* +[^ ]+ +[^ ]+ +(127.0.0.1|0.0.0.0|::):53 ' "$WORK/ports"; then
+        if ! awk '$1~/^udp/ {sub(/%[^:]*:/,":",$4); if ($4~/^(127[.]0[.]0[.]1|0[.]0[.]0[.]0|::|\[::\]|[*]):53$/) ok=1} END{exit !ok}' "$WORK/ports"; then
             warn '未发现本机 UDP 53 上游。请在控制台确认转发地址，安装程序不接管 DNS。'
         fi
     fi
@@ -597,7 +677,7 @@ apply() {
 main() {
     ACTION=install
     case "${1:-}" in
-        install|update|check|uninstall) ACTION=$1; shift ;;
+        install|update|auto-update|check|uninstall) ACTION=$1; shift ;;
         upgrade) ACTION=update; shift ;;
         remove) ACTION=uninstall; shift ;;
         help|-h|--help) help_text; return 0 ;;
@@ -614,6 +694,10 @@ main() {
     prepare
     if [ "$ACTION" = uninstall ]; then uninstall; return 0; fi
     choose_release
+    if [ "$ACTION" = auto-update ] && [ "$OLD" = "$NEW" ]; then
+        say '已是最新正式版，无需下载或重启。'
+        return 0
+    fi
     fetch_package "$NEW" "$WORK/$NAME" "$MANIFEST_HASH" "$ASSET_HASH" "$SUM_ID" "$PKG_ID"
     if [ "$ACTION" = check ]; then say '下载及兼容性检查通过，未执行安装。'; return 0; fi
     apply

@@ -30,7 +30,14 @@
         }
       } catch { /* Ignore selectors unsupported by this browser. */ }
     }
-    for (const [el,previous] of hidden) if (!match.has(el)) reveal(el, previous);
+    for (const [el,previous] of hidden) {
+      if (!match.has(el)) reveal(el, previous);
+      // A single-page app can reuse a node and replace its inline style.
+      // Re-evaluate it without losing the new style or charging a second hit.
+      else if (el.style.display !== 'none' || el.style.getPropertyPriority('display') !== 'important') {
+        hidden.delete(el);
+      }
+    }
     for (const el of match) {
       if (hidden.has(el) || !el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) ||
           !el.getClientRects().length) continue;
@@ -51,7 +58,8 @@
   function setRules(list) {
     if (!alive || !Array.isArray(list)) return;
     observer.disconnect();
-    selectors = list;
+    clearTimeout(scanTimer);
+    selectors = [...new Set(list)];
     scan();
     if (selectors.length) observer.observe(document, {subtree:true, childList:true, attributes:true});
   }

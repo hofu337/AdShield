@@ -158,6 +158,12 @@ func (e *Engine) capture(now int64, ip, n string, d decision) int {
 	if n == "" || (p.Device != "" && p.Device != ip) {
 		return 0
 	}
+	original := n
+	if d.alias != "" {
+		// The query name may be a legitimate site whose DNS changes
+		// dynamically. Never learn that name from its CNAME target.
+		n = d.alias
+	}
 	e.tickLocked(now)
 	b := &e.observe
 	if !b.Active && !p.Auto {
@@ -183,6 +189,9 @@ func (e *Engine) capture(now int64, ip, n string, d decision) int {
 	if old == 0 {
 		if len(b.seen) >= 4096 {
 			return 0
+		}
+		if d.alias != "" {
+			e.logLocked("observe", "CNAME "+original+" -> "+n)
 		}
 		b.Captured++
 		b.Last = now
@@ -300,6 +309,17 @@ func (e *Engine) analyze() {
 		case names := <-e.advice:
 			fn, _ := e.advisor.Load().(func([]string) string)
 			if fn != nil {
+				// A pending candidate may have been listed or protected
+				// while this batch was queued behind a slow provider.
+				p := e.live.Load()
+				now := time.Now().Unix()
+				names = slices.DeleteFunc(names, func(n string) bool {
+					d := p.decide(n, now)
+					return d.hit != "" || d.block || d.protected || !eligible(n)
+				})
+				if len(names) == 0 {
+					continue
+				}
 				if msg := fn(names); msg != "" {
 					e.Log("ai", msg)
 				}
