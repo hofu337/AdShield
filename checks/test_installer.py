@@ -82,13 +82,17 @@ def release_filter(entries, stable=()):
 
 
 class Installer(unittest.TestCase):
+    @staticmethod
+    def fixture_paths(source):
+        return re.sub(r"(?<![\w/])(?=/(?:etc|usr|lib|proc|sys|bin|tmp|www)/)",
+                      '"$ROOT"', source)
+
     @classmethod
     def setUpClass(cls):
         source = (REPO / "install.sh").read_text()
         # Copy only the preflight/download functions; never run the entry point.
         end = source.index("\n}", source.index("\nfetch_package() {")) + 2
-        cls.prefix = re.sub(r"(?<![\w/])(?=/(?:etc|usr|lib|proc|bin|tmp)/)",
-                            '"$ROOT"', source[:end])
+        cls.prefix = cls.fixture_paths(source[:end])
         cls.manifest = {row.split()[1] for row in (REPO / "SHA256SUMS").read_text().splitlines()}
 
     def setUp(self):
@@ -129,7 +133,7 @@ class Installer(unittest.TestCase):
         script = self.root / "run.sh"
         script.write_text(self.prefix + "\n" + STUBS + "\n" + body + "\n")
         env = dict(ROOT=str(self.root), PATH=str(self.root / "tools"), MACHINE=kernel or machine,
-                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r4",
+                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r5",
                    APK_TOOLS=apk_tools, FREE=str(free), TRANSFER=transfer)
         if not (self.root / "tools/hexdump").exists():
             env["ENDIAN"] = str((self.root / "bin/busybox").read_bytes()[5])
@@ -148,8 +152,8 @@ class Installer(unittest.TestCase):
             for pm in ("opkg", "apk"):
                 with self.subTest(pm=pm, arch=arch):
                     output = self.check_shell('platform; pkg_name "$(installed)"', arch=arch, pm=pm)
-                    name = (f"adshield_0.1.0-r4_{arch}.ipk" if pm == "opkg"
-                            else f"adshield-{arch}-0.1.0-r4.apk")
+                    name = (f"adshield_0.1.0-r5_{arch}.ipk" if pm == "opkg"
+                            else f"adshield-{arch}-0.1.0-r5.apk")
                     self.assertEqual(output.splitlines()[-1], name)
                     self.assertIn(name, self.manifest)
 
@@ -170,9 +174,9 @@ class Installer(unittest.TestCase):
         self.assertIn("aarch64_generic", output)
 
     def test_snapshot_and_backported_managers(self):
-        for system in ("OpenWrt", "Kwrt", "iStoreOS"):
+        for system in ("OpenWrt", "Kwrt", "iStoreOS", "ImmortalWrt", "FriendlyWrt"):
             for pm in ("opkg", "apk"):
-                for version in ("22.03-SNAPSHOT", "23.05-SNAPSHOT", "24.10-SNAPSHOT",
+                for version in ("21.02.7", "21.02-SNAPSHOT", "22.03-SNAPSHOT", "23.05-SNAPSHOT", "24.10-SNAPSHOT",
                                 "25.12-SNAPSHOT", "25.12.6", "25.12.0-rc1", "24.10.0-rc4", "SNAPSHOT"):
                     with self.subTest(system=system, pm=pm, version=version):
                         result = self.check_shell('platform; pkg_name "$(installed)"', version=version,
@@ -186,8 +190,9 @@ class Installer(unittest.TestCase):
         self.assertIn("Kwrt 25.12-SNAPSHOT", self.check_shell(version="25.12-SNAPSHOT",
                       os_id="Kwrt", arch="aarch64_generic", pm="opkg"))
         self.check_shell(os_id="Kwrt", refusal="架构冲突")
+        self.check_shell(missing_arch=True, arch="aarch64_generic", refusal="版本冲突")
         self.assertIn("aarch64_generic", self.check_shell(
-            "platform", missing_arch=True, arch="aarch64_generic", os_id="OpenWrt"))
+            version="25.12-SNAPSHOT", missing_arch=True, arch="aarch64_generic", os_id="OpenWrt"))
         meta.write_text('ID=other\n')
         self.check_shell(refusal="系统标识")
         meta.unlink()
@@ -200,7 +205,7 @@ class Installer(unittest.TestCase):
     def test_invalid_platforms(self):
         for kwargs, message in [
             (dict(uid=1000), "root"), (dict(os_id="iKuai"), "爱快"),
-            (dict(version="21.02.7"), "未验证"), (dict(version="future"), "未验证"),
+            (dict(version="19.07.10"), "未验证"), (dict(version="future"), "未验证"),
             (dict(version="25.12-typo"), "未验证"), (dict(version="24.102"), "未验证"),
             (dict(db=[]), "数据库"), (dict(db=["opkg", "apk"]), "数据库"),
             (dict(arch="riscv64", kernel="riscv64"), "没有匹配"),
@@ -214,6 +219,120 @@ class Installer(unittest.TestCase):
         ]:
             with self.subTest(**kwargs):
                 self.check_shell(**kwargs, refusal=message)
+
+    def test_derivative_ids_and_version_conflicts(self):
+        meta = self.root / "etc/os-release"
+        for system in ("ImmortalWrt", "FriendlyWrt"):
+            for first, second in [(system, "openwrt"), ("OpenWrt", system.lower()), ("", system.lower())]:
+                with self.subTest(first=first, second=second):
+                    meta.write_text(f'ID="{second}"\nVERSION_ID="24.10.5"\nOPENWRT_BOARD="rockchip/armv8"\n')
+                    output = self.check_shell(os_id=first, arch="aarch64_generic")
+                    self.assertIn(system, output)
+                    self.assertIn("rockchip/armv8", output)
+        self.check_shell(os_id="ImmortalWrt", refusal="标识不一致")
+        meta.write_text("ID=immortalwrt\nVERSION_ID=24.10.4\n")
+        self.check_shell(refusal="版本冲突")
+        meta.write_text("ID=friendlywrt\nID=openwrt\n")
+        self.check_shell(refusal="重复")
+        meta.write_text('ID=custom\nID_LIKE="lede openwrt"\n')
+        self.check_shell(refusal="系统标识")
+        meta.write_text("ID=friendlywrt\nOPENWRT_BOARD=rockchip/armv8\n")
+        self.check_shell("echo DISTRIB_TARGET=x86/64 >> \"$ROOT/etc/openwrt_release\"; platform",
+                         refusal="目标冲突")
+        meta.write_text("ID=openwrt\nVERSION_ID=25.12-snapshot\nOPENWRT_ARCH=aarch64_generic\n")
+        self.assertIn("25.12-snapshot", self.check_shell(
+            ': > "$ROOT/etc/openwrt_release"; platform', arch="aarch64_generic", pm="apk"))
+
+    def test_ambiguous_package_database(self):
+        for command in ("unset -f opkg", "unset -f apk"):
+            self.check_shell(command + "; platform", db=["opkg", "apk"], refusal="数据库")
+        self.check_shell("unset -f opkg; platform", refusal="缺少对应包管理器")
+        self.check_shell("opkg() { case \"$*\" in print-architecture) echo 'arch x86_64 10';; "
+                         "*) printf 'Architecture: mips_24kc\\nArchitecture: x86_64\\n"
+                         "Status: install ok installed\\n';; esac; }; platform", refusal="libc")
+        self.check_shell(pm="apk", config_arch="x86_64\naarch64_generic", refusal="架构不唯一")
+        self.check_shell("apk() { case \"$*\" in --version) echo apk-tools 3.0.5;; "
+                         "--print-arch) echo x86_64;; *) printf 'libc-1 x86_64\\nlibc-2 aarch64_generic\\n';; "
+                         "esac; }; platform", pm="apk", refusal="libc")
+
+    def test_board_identification_and_privacy(self):
+        dmi = self.root / "sys/class/dmi/id"
+        dmi.mkdir(parents=True)
+        (dmi / "product_name").write_text("System Product Name\n")
+        (dmi / "board_name").write_text("Firewall-4L\nprivate-data\n")
+        (dmi / "sys_vendor").write_text("Test OEM\n")
+        (dmi / "product_serial").write_text("private-data\n")
+        output = self.check_shell("platform; device_info")
+        self.assertIn("Test OEM Firewall-4L", output)
+        self.assertNotIn("private-data", output)
+        mock = """ubus() { echo private-data; }
+jsonfilter() { [ "$*" = '-q -e @.model' ] && echo 'FriendlyElec NanoPi R5S'; }
+platform; device_info"""
+        output = self.check_shell(mock, arch="aarch64_generic")
+        self.assertIn("FriendlyElec NanoPi R5S", output)
+        self.assertNotIn("private-data", output)
+        (self.root / "tmp/sysinfo").mkdir()
+        (self.root / "tmp/sysinfo/model").write_text("Test ARM\n")
+        self.assertIn("Test ARM", self.check_shell("platform; device_info", arch="aarch64_generic"))
+
+    def test_read_only_services_and_ports(self):
+        init = self.root / "etc/init.d"
+        init.mkdir()
+        for name in ("passwall", "openclash", "open-box", "dnsmasq"):
+            script = init / name
+            script.write_text('#!/bin/sh\necho unsafe > "$ROOT/ran"\n')
+            script.chmod(0o755)
+        (self.root / "tmp/ports").write_text(
+            "tcp 0 0 192.0.2.11:53 0.0.0.0:* LISTEN\nudp 0 0 :::53 :::*\n"
+            "tcp 0 0 [::]:5354 :::* LISTEN\nudp 0 0 192.0.2.11:18088 0.0.0.0:*\n")
+        output = self.check_shell("""ubus() { case "$*" in *dnsmasq*) echo true;; *) echo false;; esac; }
+jsonfilter() { cat; }
+network_info; port_info""")
+        for expected in ("PassWall", "OpenClash", "Open-Box", "procd 确认运行： dnsmasq。",
+                         "53 TCP/UDP", "5354 TCP", "8088 未监听"):
+            self.assertIn(expected, output)
+        self.assertNotIn("192.0.2.11", output)
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_memory_guard(self):
+        mem = self.root / "proc/meminfo"
+        mem.write_text("MemAvailable: 49152 kB\n")
+        self.assertIn("49152 KiB", self.check_shell("memory_check 49152"))
+        self.check_shell("memory_check 49153", refusal="内存不足")
+        for bad in ("MemTotal: 65536 kB", "MemAvailable: unknown kB", "MemAvailable: 256 MB"):
+            mem.write_text(bad + "\n")
+            self.check_shell("memory_check 49152", refusal="无法确认可用内存")
+
+    def test_standalone_inspection(self):
+        for path in ("sys/class/dmi/id", "usr/share/luci/menu.d", "www/luci-static/resources/view",
+                     "etc/init.d", "etc/config"):
+            (self.root / path).mkdir(parents=True)
+        for path, content in {
+            "etc/os-release": 'ID=immortalwrt\nVERSION_ID=24.10.5\nOTHER=private-data\n',
+            "sys/class/dmi/id/sys_vendor": "OEM\n",
+            "sys/class/dmi/id/product_name": "FW-4\n",
+            "sys/class/dmi/id/product_serial": "private-data\n",
+            "etc/init.d/passwall": "private-data",
+            "etc/config/openclash": "private-data",
+            "www/luci-static/resources/luci.js": "fixture",
+            "www/luci-static/resources/rpc.js": "fixture",
+            "proc/meminfo": "MemAvailable: 65536 kB\n",
+        }.items():
+            (self.root / path).write_text(content)
+        source = self.fixture_paths((REPO / "checks/inspect.sh").read_text())
+        mock = """ubus() { echo private-data; }
+jsonfilter() { [ "$*" = '-q -e @.model' ] && echo 'OEM FW-4'; }
+netstat() { printf 'udp 0 0 192.0.2.11:53 0.0.0.0:*\\nudp 0 0 :::53 :::*\\n'; }
+"""
+        output = self.check_shell(mock + source, os_id="ImmortalWrt")
+        for expected in ("ID=immortalwrt", "database=opkg", "libc_arch=x86_64", "model=OEM FW-4",
+                         "product_name=FW-4", "luci=found", "service_entry=passwall",
+                         "service_entry=openclash", "MemAvailable: 65536", "root_available_KiB=16384"):
+            self.assertIn(expected, output)
+        self.assertEqual(output.count("bound=udp/53"), 1)
+        self.assertNotIn("192.0.2.11", output)
+        self.assertNotIn("private-data", output)
+        self.assertIn("database=ambiguous", self.check_shell(mock + source, db=["opkg", "apk"]))
 
     def test_space_guard(self):
         self.check_shell("space / 16384")
@@ -260,7 +379,7 @@ class Installer(unittest.TestCase):
         digest = hashlib.sha256(payload).hexdigest()
         for variant in ("curl", "wget", "corrupt", "duplicate", "api", "pinned"):
             with self.subTest(variant=variant):
-                version = "0.1.0-r4" if variant == "pinned" else "0.1.0-r5"
+                version = "0.1.0-r5" if variant == "pinned" else "0.1.0-r6"
                 row = f"{digest}  adshield_{version}_x86_64.ipk\n"
                 data = (row * (2 if variant == "duplicate" else 1)).encode()
                 (self.root / "manifest").write_bytes(data)

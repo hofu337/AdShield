@@ -88,6 +88,7 @@
   "region": "Rehiyon",
   "cn": "Lokal",
   "foreign": "Ibang bansa",
+  "clientRules": "Mga patakaran sa source IP · eksaktong domain",
   "device": "Device",
   "devices": "Lahat ng device",
   "captured": "Mga nakitang domain",

@@ -88,6 +88,7 @@
   "region": "Region",
   "cn": "Inland",
   "foreign": "Ausland",
+  "clientRules": "Geräteregeln nach Quell-IP · exakte Domains",
   "device": "Gerät",
   "devices": "Alle Geräte",
   "captured": "Erkannte Domains",

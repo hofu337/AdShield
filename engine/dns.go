@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,7 +127,8 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	filtered := e.filterClient(ip, client.Addr().IsLoopback(), now.Unix())
 	result := decision{}
 	if name != "" && filtered {
-		result = e.live.Load().decide(name, now.Unix())
+		p := e.live.Load()
+		result = p.clientDecision(name, now.Unix(), p.Clients[ip])
 	}
 	tcp := w.RemoteAddr().Network() == "tcp"
 	var reply *dns.Msg
@@ -134,10 +136,11 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		reply = blocked(q)
 	} else {
 		reply = e.forward(q, tcp)
-		if reply != nil && filtered && name != "" && result.hit == "" && !result.protected && len(reply.Answer) > 1 {
+		if reply != nil && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 1 {
 			// Re-read policy after the upstream round trip. An allow rule
 			// added during that wait must also exempt the entire alias path.
-			if d := e.live.Load().aliasDecision(reply, time.Now().Unix()); d.block {
+			p := e.live.Load()
+			if d := p.aliasDecision(reply, time.Now().Unix(), p.Clients[ip]); d.block {
 				result = d
 				reply = blocked(q)
 			}
@@ -242,25 +245,25 @@ func positiveAddress(m *dns.Msg) bool {
 	return addressPath(m, &path) > 0
 }
 
-func (p *policy) aliasDecision(m *dns.Msg, now int64) decision {
+func (p *policy) aliasDecision(m *dns.Msg, now int64, client clientRules) decision {
 	// Avoid name normalization and policy lookups for ordinary RRsets.
 	for _, rr := range m.Answer {
 		if rr.Header().Rrtype == dns.TypeCNAME {
-			return p.inspectAliases(m, now)
+			return p.inspectAliases(m, now, client)
 		}
 	}
 	return decision{}
 }
 
-func (p *policy) inspectAliases(m *dns.Msg, now int64) decision {
+func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decision {
 	var path aliasPath
 	count := addressPath(m, &path)
 	var match decision
 	for i, n := range path[:count] {
-		d := p.decide(n, now)
+		d := p.clientDecision(n, now, client)
 		// An exception anywhere in the validated chain wins, including
 		// after a suspected tracker. Avoid blocking shared content hosts.
-		if d.protected || sensitive(n) || (!d.block && d.hit != "") {
+		if d.protected || sensitive(n) || (!d.block && (d.scoped || d.hit != "")) {
 			return decision{}
 		}
 		if i > 0 && d.block && (!d.subscribed || d.trusted) {
@@ -272,6 +275,7 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64) decision {
 }
 
 type decision struct {
+	scoped     bool
 	alias      string
 	block      bool
 	hit        string
@@ -341,9 +345,24 @@ func dedicatedAdHost(n string) bool {
 	}
 	return false
 }
-func trustedEvidence(evidence, enabled uint64) bool {
+func (p *policy) trustedEvidence(n string, evidence uint64) bool {
+	enabled := p.enabled
 	mask := evidence & enabled
-	return mask != 0 && (mask&(mask-1) != 0 || evidence&adEvidence != 0)
+	if mask == 0 {
+		return false
+	}
+	if mask&(mask-1) != 0 || evidence&adEvidence != 0 {
+		return true
+	}
+	if len(p.labels) == 0 {
+		return false
+	}
+	label, rest, _ := strings.Cut(n, ".")
+	if _, ok := slices.BinarySearch(p.labels, label); !ok {
+		return false
+	}
+	suffix, _ := publicsuffix.PublicSuffix(rest)
+	return rest != suffix && !sensitive(n) && !protected[n]
 }
 func (p *policy) decide(n string, now int64) decision {
 	// Scan every applicable allow exception before any deny, preserving
@@ -375,7 +394,7 @@ func (p *policy) decide(n string, now int64) decision {
 	evidence := p.unified.lookup(n, fnv40(n))
 	mask := evidence & p.enabled
 	if mask != 0 {
-		trusted := trustedEvidence(evidence, p.enabled)
+		trusted := p.trustedEvidence(n, evidence)
 		if !trusted {
 			auto = ""
 		}

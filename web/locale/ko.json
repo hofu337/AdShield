@@ -88,6 +88,7 @@
   "region": "지역",
   "cn": "국내",
   "foreign": "해외",
+  "clientRules": "출발지 IP별 규칙 · 정확한 도메인",
   "device": "기기",
   "devices": "모든 기기",
   "captured": "감지된 도메인",

@@ -1,5 +1,5 @@
 #!/bin/sh
-# AdShield • OpenWrt / iStoreOS. BusyBox ash. No remote shell, UCI or firewall changes.
+# AdShield • OpenWrt and compatible derivatives. BusyBox ash. No UCI or firewall changes.
 set -eu
 umask 077
 export LC_ALL=C
@@ -24,13 +24,15 @@ help_text() {
 need() { for cmd in "$@"; do command -v "$cmd" >/dev/null 2>&1 || die "缺少命令 $cmd，请先补齐系统依赖。"; done; }
 field() {
     # Read plain distribution fields as data. Never source or eval their contents.
-    awk -F= -v key="$2" '$1==key {v=substr($0,length(key)+2); gsub(/["\047\r]/,"",v); print v; exit}' "$1"
+    awk -F= -v key="$2" '$1==key {if (++n>1) exit 1; v=substr($0,length(key)+2)
+        sub(/\r$/,"",v); if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v=substr(v,2,length(v)-2)
+        if (v ~ /[[:cntrl:]]/) exit 1; print v}' "$1" || die "固件字段 $2 重复或无效。"
 }
 platform() {
-    local id='' osid='' arch2='' release2='' native='' arches='' apk_arch='' apk_cpu='' endian='' target=''
+    local id='' osid='' arch2='' release2='' native='' arches='' apk_arch='' apk_cpu='' endian='' target='' board=''
     [ "$(uname -s)" = Linux ] && [ -f /etc/rc.common ] &&
         { [ -r /etc/openwrt_release ] || [ -r /etc/os-release ]; } ||
-        die '仅支持 OpenWrt、iStoreOS 及兼容 Kwrt。爱快请按 docs/ikuai.md 在独立 Linux 主机部署。'
+        die '仅支持兼容的 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 和 FriendlyWrt。爱快请按 docs/ikuai.md 在独立 Linux 主机部署。'
     [ "$(awk '/^Uid:/ {print $2}' /proc/self/status)" = 0 ] || die '请使用路由器 root 账号执行。'
     OS='' RELEASE='' ARCH=''
     if [ -r /etc/openwrt_release ]; then
@@ -40,52 +42,63 @@ platform() {
         target=$(field /etc/openwrt_release DISTRIB_TARGET)
     fi
     if [ -r /etc/os-release ]; then
-        osid=$(field /etc/os-release ID | tr A-Z a-z)
+        osid=$(field /etc/os-release ID)
+        osid=$(printf '%s' "$osid" | tr A-Z a-z)
         arch2=$(field /etc/os-release OPENWRT_ARCH)
+        board=$(field /etc/os-release OPENWRT_BOARD)
         release2=$(field /etc/os-release VERSION_ID)
         [ -n "$OS" ] || OS=$osid
         [ -n "$RELEASE" ] || RELEASE=$release2
         [ -n "$ARCH" ] || ARCH=$arch2
+        [ -n "$target" ] || target=$board
     fi
     id=$(printf '%s' "$OS" | tr A-Z a-z)
     case "$id" in
-        openwrt|istoreos|kwrt) ;;
+        openwrt|istoreos|kwrt|immortalwrt|friendlywrt) ;;
         *) die "无法确认系统兼容性：$OS。爱快旁路请查看 docs/ikuai.md。" ;;
     esac
     case "$osid" in
         ''|openwrt|"$id") ;;
-        istoreos|kwrt) [ "$id" = openwrt ] || die '两个固件标识不一致。'; id=$osid ;;
+        istoreos|kwrt|immortalwrt|friendlywrt) [ "$id" = openwrt ] || die '两个固件标识不一致。'; id=$osid ;;
         *) die '系统标识与 OpenWrt 固件不一致。' ;;
     esac
-    case "$id" in istoreos) OS=iStoreOS ;; kwrt) OS=Kwrt ;; openwrt) OS=OpenWrt ;; esac
+    case "$id" in
+        istoreos) OS=iStoreOS ;; kwrt) OS=Kwrt ;; openwrt) OS=OpenWrt ;;
+        immortalwrt) OS=ImmortalWrt ;; friendlywrt) OS=FriendlyWrt ;;
+    esac
     CPU=$(uname -m)
     say "系统：$OS $RELEASE，处理器：$CPU，固件目标：${target:-未知}"
     # Never infer the package format from a release number. Forks can retain
     # opkg, and an opkg compatibility wrapper may coexist with the apk binary.
     local op=0 apkdb=0
-    if [ -s /usr/lib/opkg/status ] && command -v opkg >/dev/null; then op=1; fi
-    if [ -s /lib/apk/db/installed ] && command -v apk >/dev/null; then apkdb=1; fi
+    if [ -s /usr/lib/opkg/status ]; then op=1; fi
+    if [ -s /lib/apk/db/installed ]; then apkdb=1; fi
     case "$op:$apkdb" in
         1:0) PM=opkg ;;
         0:1) PM=apk ;;
         *) die '未找到唯一有效的 opkg 或 apk 软件包数据库。' ;;
     esac
+    command -v "$PM" >/dev/null || die "已发现 $PM 数据库，但缺少对应包管理器。"
     [ "$ACTION" != uninstall ] || return 0
-    printf '%s\n' "$RELEASE" | grep -Eiq '^(SNAPSHOT|(22\.03|23\.05|24\.10|25\.12)(\.[0-9]+)?(-SNAPSHOT|-rc[0-9]+)?([_-][0-9]{6,14})?)$' ||
+    printf '%s\n' "$RELEASE" | grep -Eiq '^(SNAPSHOT|(21\.02|22\.03|23\.05|24\.10|25\.12)(\.[0-9]+)?(-SNAPSHOT|-rc[0-9]+)?([_-][0-9]{6,14})?)$' ||
         die "未验证的固件版本：$RELEASE。已停止，禁止强装。"
     [ -z "$arch2" ] || [ "$ARCH" = "$arch2" ] || die "固件架构冲突：$ARCH / $arch2。"
+    [ -z "$board" ] || [ "$target" = "$board" ] || die "固件目标冲突：$target / $board。"
+    # VERSION_ID is often lowercase, e.g. Kwrt 25.12-snapshot.
+    [ -z "$release2" ] || [ "$(printf '%s' "$RELEASE" | tr A-Z a-z)" = "$(printf '%s' "$release2" | tr A-Z a-z)" ] ||
+        die "固件版本冲突：$RELEASE / $release2。"
     if [ "$PM" = opkg ]; then
         arches=$(opkg print-architecture | awk '$1=="arch" && $2!="all" && $2!="noarch" && $3+0>0 {print $2}')
-        native=$(opkg status libc 2>/dev/null | awk '$1=="Architecture:"{a=$2} $1=="Status:" && $NF=="installed"{ok=1} END{if(ok) print a}')
+        native=$(opkg status libc 2>/dev/null | awk '$1=="Architecture:"{a=$2; count++} $1=="Status:" && $NF=="installed"{ok++} END{if(ok==1 && count==1) print a}')
         [ -n "$ARCH" ] || ARCH=$native
         printf '%s\n' "$arches" | grep -Fxq "$ARCH" || die "opkg 不接受固件架构 $ARCH。"
     else
         apk --version 2>&1 | grep -q 'apk-tools 3[.]' || die '需要 OpenWrt apk-tools 3.x。'
         apk_cpu=$(apk --print-arch) || die '读取 apk 处理器架构失败。'
-        native=$(apk --no-network list --installed libc 2>/dev/null | awk '$1~/^libc-[0-9]/ {print $2; exit}')
+        native=$(apk --no-network list --installed libc 2>/dev/null | awk '$1~/^libc-[0-9]/ {a=$2; count++} END{if(count==1) print a}')
         [ -n "$ARCH" ] || ARCH=$native
         if [ -r /etc/apk/arch ]; then
-            apk_arch=$(awk 'NF {print $1; exit}' /etc/apk/arch)
+            apk_arch=$(awk 'NF {if (++count>1 || NF!=1) exit 1; print $1}' /etc/apk/arch) || die 'apk 配置架构不唯一。'
             case "$apk_arch" in
                 ''|"$ARCH"|"$apk_cpu") ;;
                 *) die "apk 配置架构 $apk_arch 与固件 $ARCH 不符。" ;;
@@ -110,6 +123,68 @@ platform() {
     case "$RELEASE" in *[Ss][Nn][Aa][Pp][Ss][Hh][Oo][Tt]*) warn '检测到开发快照，已核对本机包数据库、libc 与固件架构。请保留管理通道。' ;; esac
 }
 
+# Only display model fields. Never dump the board JSON, DMI serials or service arguments.
+model_text() {
+    awk 'NR==1 {
+        gsub(/[[:cntrl:]]/, " "); sub(/^ +/,""); sub(/ +$/,"")
+        if (tolower($0) !~ /^(default string|system product name|system manufacturer|to be filled by o[.]e[.]m[.]|unknown|none)$/)
+            print substr($0,1,128)
+    }'
+}
+device_info() {
+    local vendor='' model='' path=''
+    if [ "$CPU" = x86_64 ]; then
+        for path in /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/board_vendor; do
+            if [ -r "$path" ]; then vendor=$(model_text < "$path"); fi
+            [ -z "$vendor" ] || break
+        done
+        for path in /sys/class/dmi/id/product_name /sys/class/dmi/id/board_name; do
+            if [ -r "$path" ]; then model=$(model_text < "$path"); fi
+            [ -z "$model" ] || break
+        done
+    fi
+    if [ -z "$model" ]; then
+        model=$(ubus call system board 2>/dev/null | jsonfilter -q -e '@.model' 2>/dev/null | model_text)
+    fi
+    for path in /tmp/sysinfo/model /tmp/sysinfo/board_name; do
+        [ -z "$model" ] || break
+        if [ -r "$path" ]; then model=$(model_text < "$path"); fi
+    done
+    say "设备品牌及型号：${vendor:+$vendor }${model:-未知}"
+}
+network_info() {
+    local item name detected='' running=''
+    for item in dnsmasq netifd uhttpd nginx passwall:PassWall passwall2:PassWall2 openclash:OpenClash \
+        open-box:Open-Box openbox:Open-Box open_box:Open-Box adguardhome:AdGuardHome AdGuardHome \
+        mosdns smartdns homeproxy nikki sing-box https-dns-proxy; do
+        name=${item%:*}
+        [ -f "/etc/init.d/$name" ] || [ -f "/etc/config/$name" ] || continue
+        detected="$detected ${item#*:}"
+        if ubus call service list "{\"name\":\"$name\"}" 2>/dev/null |
+           jsonfilter -q -e '@.*.instances.*.running' 2>/dev/null | grep -qx true; then
+            running="$running ${item#*:}"
+        fi
+    done
+    say "网络及代理服务（发现启动脚本或配置）：${detected:-未发现已知服务}"
+    say "procd 确认运行：${running:-未确认}。仅检查，不修改现有服务。"
+}
+port_info() {
+    # Report protocol and port only. Do not disclose interface addresses.
+    awk 'function status(port) {
+        if (tcp[port] && udp[port]) return "TCP/UDP"
+        return tcp[port] ? "TCP" : (udp[port] ? "UDP" : "未监听")
+    }
+    $1 ~ /^(tcp|udp)/ {port=$4; sub(/^.*:/,"",port)
+        if ($1 ~ /^tcp/) tcp[port]=1; else udp[port]=1}
+    END {printf "端口监听：DNS 53 %s，5354 %s，管理端口 8088 %s。\n", status(53), status(5354), status(8088)}' "$WORK/ports"
+}
+memory_check() {
+    local available
+    available=$(awk '/^MemAvailable:/ && $3=="kB" {print $2}' /proc/meminfo)
+    case "$available" in ''|*[!0-9]*) die '无法确认可用内存。' ;; esac
+    say "可用内存：$available KiB，需要至少 $1 KiB。"
+    [ "$available" -ge "$1" ] || die '可用内存不足，建议释放内存后重试。'
+}
 valid_version() {
     printf '%s\n' "$1" | awk 'NR==1 && /^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$/ && length<=32 {ok=1} END{exit !(NR==1 && ok)}'
 }
@@ -231,6 +306,9 @@ fetch_package() {
     fi
     if [ "$ver" = 0.1.0-r4 ]; then
         verify_sha "$WORK/sums" f105aec249b4084f179ba05bd7c93019ca95dd409dc09c5f413c661fcb159525
+    fi
+    if [ "$ver" = 0.1.0-r5 ]; then
+        verify_sha "$WORK/sums" 1ac933e97dc54f95fd8f4eed7478186097696f2ebcc7e34e75aa1ed6f55346e5
     fi
     verify_sha "$WORK/sums" "${mh#sha256:}"
     sum=$(awk -v name="$pkg" 'NF==2 && $2==name {count++;v=$1} END{if(count==1) print v}' "$WORK/sums")
@@ -612,9 +690,17 @@ prepare() {
     command -v curl >/dev/null || command -v wget >/dev/null || die '请先安装支持 HTTPS 的 curl 或 wget。'
     [ -s /etc/ssl/certs/ca-certificates.crt ] || [ -s /etc/ssl/cert.pem ] || die '缺少 CA 根证书，请先安装 ca-bundle。'
     [ -f /lib/functions/network.sh ] && [ -x /sbin/procd ] || die '缺少 OpenWrt procd 或网络函数库。'
-    if [ "$LUCI" = 1 ]; then luci_preflight || die 'LuCI 预检未通过。'; fi
+    device_info
+    network_info
+    if [ "$LUCI" = 1 ]; then
+        luci_preflight || die 'LuCI 预检未通过。'
+        say 'LuCI 框架和菜单目录检查通过。'
+    else
+        say '已选择独立控制台，跳过 LuCI 页面。'
+    fi
+    netstat -lntu > "$WORK/ports" || die '无法检查监听端口。'
+    port_info
     if [ ! -f "$DATA/admin.json" ]; then
-        netstat -lntu > "$WORK/ports" || die '无法检查监听端口。'
         if awk '{sub(/%[^:]*:/,":",$4)}
               $1~/^tcp/ && $4~/:8088$/ || $1~/^(tcp|udp)/ && $4~/^(127[.]0[.]0[.]1|0[.]0[.]0[.]0|::|\[::\]|[*]):5354$/ {busy=1} END{exit !busy}' "$WORK/ports"; then
             die '默认管理端口 8088 或本地 DNS 端口 5354 已占用。不会停止其他服务。'
@@ -627,8 +713,7 @@ prepare() {
     space /tmp $((8192 + extra + size * 2))
     space /usr 16384
     space /etc 2048
-    available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
-    [ -z "$available" ] || [ "$available" -ge $((49152 + extra + size)) ] || die '可用内存不足，建议释放内存后重试。'
+    memory_check $((49152 + extra + size))
 }
 uninstall() {
     say '正在卸载广告卫士。将保留 /etc/adshield 和专用账号。'

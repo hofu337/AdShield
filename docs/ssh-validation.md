@@ -1,6 +1,6 @@
 # r3 SSH 安装器验证记录
 
-本页保留 r3 历史测试数据。当前版本请看 [r4 兼容性与测试](compatibility.md)。
+本页保留 r3 历史测试数据。当前版本请看 [r5 兼容性与测试](compatibility.md)。
 
 验证时间为 2026-12-18 UTC，目标附件为 [v0.1.0-r3](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r3)。[实测安装脚本](https://github.com/hofu337/AdShield/blob/9e3135d74c1146aee13b1846a41e9df5079201af/install.sh) SHA-256 为 `ab5d919ff8406f1972ce5ed396aadbaa566106a65e68611e439ebf43a0a5f96a`。这一版安装器通过 main 分支单独交付，不改写 r3 历史标签或软件包。
 

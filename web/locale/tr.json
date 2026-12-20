@@ -88,6 +88,7 @@
   "region": "Bölge",
   "cn": "Yurt içi",
   "foreign": "Yurt dışı",
+  "clientRules": "Kaynak IP kuralları · tam alan adları",
   "device": "Cihaz",
   "devices": "Tüm cihazlar",
   "captured": "Görülen alan adları",

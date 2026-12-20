@@ -82,6 +82,7 @@ func (e *Engine) observation(r request) error {
 		case "stop":
 			e.stopLocked()
 		case "mark":
+			e.refreshHint.Store(true)
 			e.logLocked("observe", "mark "+e.observe.id)
 		}
 	case "auto", "device":
@@ -224,7 +225,19 @@ func (e *Engine) capture(now int64, ip, n string, d decision) int {
 		if len(b.Domains) < 100 {
 			b.Domains = append(b.Domains, n)
 		}
-		if len(b.candidates) < 32 && eligible(n) {
+		// Ask the existing worker for an earlier conditional refresh.
+		// No candidate name or query metadata is sent to a feed.
+		if !sensitive(n) && (adLabel(n) || dedicatedAdHost(n)) {
+			e.refreshHint.Store(true)
+		}
+		budget := 32
+		if e.low {
+			budget = 8
+		}
+		if p.aiLimit > 0 {
+			budget = min(budget, p.aiLimit)
+		}
+		if len(b.candidates) < budget && eligible(n) {
 			b.candidates = append(b.candidates, n)
 		}
 	}
@@ -319,6 +332,9 @@ func (e *Engine) analyze() {
 				})
 				if len(names) == 0 {
 					continue
+				}
+				if p.aiLimit > 0 {
+					names = names[:min(len(names), p.aiLimit)]
 				}
 				if msg := fn(names); msg != "" {
 					e.Log("ai", msg)

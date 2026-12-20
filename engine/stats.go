@@ -179,7 +179,7 @@ func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, f
 	} else {
 		e.logLocked("dns", ip+" "+n)
 	}
-	if filtered && !failed {
+	if filtered && !failed && !d.scoped {
 		observed = e.capture(now, ip, n, d)
 	}
 	e.record(now, ip, region(n), blocked, 0, observed)

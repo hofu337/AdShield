@@ -59,6 +59,26 @@ async function test(){
    await sleep(90)
    assert(!q('#main #err:not([hidden])'),route+' '+q('#main').textContent.slice(-120))
    assert(q('#main').textContent.trim().length>=8,route)
+   if(route==='settings'){
+    w.confirm=()=>true
+    q('[data-action=addClient]').click()
+    await until(()=>q('dialog[open] #clientRule'))
+    q('#clientRule [name=device]').value='192.168.11.19'
+    q('#clientRule [name=allow]').value='news.example.org'
+    q('#clientRule [name=deny]').value='ads.example.org\nnews.example.org'
+    q('#clientRule [type=submit]').click()
+    await until(()=>q('[data-action=editClient]'))
+    q('[data-action=editClient]').click()
+    await until(()=>q('dialog[open] #clientRule [name=device][readonly]'))
+    assert.equal(q('#clientRule [name=deny]').value,'ads.example.org')
+    q('#clientRule [name=deny]').value='ad2.example.org'
+    q('#clientRule [type=submit]').click()
+    await until(()=>!q('dialog[open]'))
+    await sleep(100)
+    q('[data-action=dropClient]').click()
+    await until(()=>!q('[data-action=dropClient]'))
+    console.log('PASS client rule CRUD, exception and conflict cleanup')
+   }
    console.log('PASS',route)
   }
   q('[data-action=user]').click();q('[data-action=logout]').click()

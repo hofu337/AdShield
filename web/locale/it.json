@@ -88,6 +88,7 @@
   "region": "Regione",
   "cn": "Nazionale",
   "foreign": "Estero",
+  "clientRules": "Regole per IP di origine · domini esatti",
   "device": "Dispositivo",
   "devices": "Tutti i dispositivi",
   "captured": "Domini rilevati",

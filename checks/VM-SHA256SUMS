@@ -26,3 +26,5 @@ bb7ab1a80afbf886e2c63368190c1f740eaa0d3d5ef810272de590d9e2d9e32e  openwrt-25.12.
 7640168225bfaff20707634e0445b9a8a4d5e3ba52ed9dbee8126dc455d73794  openwrt-25.12.0-malta-be-vmlinux.elf
 6402c44bf8346e9186264bee542b0d3765555334c711aa05b485d81b1b7ee5af  openwrt-25.12.0-malta-le-rootfs-ext4.img.gz
 56393aa7279faf747e5c07ef8e7712c73e641f2d92328c07d97cd95b368cc086  openwrt-25.12.0-malta-le-vmlinux.elf
+4c5a50fe3de95b297308c27cf66a858be98fb14d9d85e8f302fa0f6d302fcfdd  openwrt-21.02.7-x86-64-generic-kernel.bin
+dc2a80437fcc70517ec2e4db778d01a284dc2c53eb00b1139b24b7fbe9cd639b  openwrt-21.02.7-x86-64-generic-ext4-rootfs.img.gz

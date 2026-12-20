@@ -324,7 +324,7 @@ func (a *app) action(op string, b []byte) (any, error) {
 			}
 		})
 		return nil, nil
-	case "pause", "rules", "rule", "stats", "observe", "trend", "subscriptions", "subscription", "logs", "clearLogs":
+	case "clientRules", "pause", "rules", "rule", "stats", "observe", "trend", "subscriptions", "subscription", "logs", "clearLogs":
 		return a.e.Action(op, b)
 	}
 	return nil, bad
@@ -363,7 +363,8 @@ func (a *app) listen() (net.Listener, error) {
 	return netutil.LimitListener(l, 32), nil
 }
 func run() (int, error) {
-	var dir, cert, key string
+	var dir, cert, key, module string
+	var undoPolicy bool
 	var s settings
 	var service, ver bool
 	flag.StringVar(&dir, "data", "./state", "private data directory")
@@ -375,7 +376,16 @@ func run() (int, error) {
 	flag.StringVar(&cert, "tls-cert", "", "TLS certificate file")
 	flag.StringVar(&key, "tls-key", "", "TLS private key file")
 	flag.BoolVar(&ver, "version", false, "print version")
+	flag.StringVar(&module, "update-policy", "", "update signed recognition or ai data only")
+	flag.BoolVar(&undoPolicy, "rollback-policy", false, "restore the previous signed policy")
 	flag.Parse()
+	if module != "" || undoPolicy {
+		if err := changePolicy(dir, module, undoPolicy); err != nil {
+			return 1, fmt.Errorf("策略校验或更新失败，保留当前设置: %w", err)
+		}
+		fmt.Println("策略文件已核验并处理，运行中的服务将在一分钟内重新加载。")
+		return 0, nil
+	}
 	if ver {
 		fmt.Println("AdShield", version)
 		return 0, nil
@@ -409,6 +419,7 @@ func run() (int, error) {
 		return 1, err
 	}
 	defer a.e.Close()
+	defer monitorPolicies(dir, a.e)()
 	if err = a.recoverSettings(); err != nil {
 		return 1, err
 	}

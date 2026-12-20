@@ -88,6 +88,7 @@
   "region": "Wilayah",
   "cn": "Domestik",
   "foreign": "Luar negeri",
+  "clientRules": "Aturan per IP sumber · domain persis",
   "device": "Perangkat",
   "devices": "Semua perangkat",
   "captured": "Domain terlihat",

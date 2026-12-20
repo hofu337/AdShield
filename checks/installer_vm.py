@@ -45,7 +45,7 @@ case "$url" in
         id=${url##*/}
         case "$id" in ''|*[!0-9]*) exit 90 ;; esac
         src=$(jsonfilter -i /tmp/releases.json -e "@[0].assets[@.id=$id].name") ;;
-    https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/*)
+    https://github.com/hofu337/AdShield/releases/download/v0.1.0-r5/*)
         src=${url##*/} ;;
     http://127.0.0.1:*|http://127.0.0.1/*) exec /usr/bin/wget -q -O "$out" "$url" ;;
     *) echo "Unexpected URL $url" >&2; exit 88 ;;
@@ -138,7 +138,11 @@ service_ok() {
         i=$((i+1)); test "$i" -lt 18 || exit 16; sleep 1
     done
     netstat -lunt | grep -F '127.0.0.1:5354'
-    localhost_answer 127.0.0.1:5354
+    if test -x /tmp/dns-probe; then
+        /tmp/dns-probe -confirm-isolated -dns-only
+    else
+        localhost_answer 127.0.0.1:5354
+    fi
 }
 luci_ok() {
     if [ -n "${NO_LUCI:-}" ]; then test ! -e "$menu" && test ! -e "$view"; return; fi
@@ -208,7 +212,14 @@ if test "$#" = 6; then
     digest=$5
     echo "$digest  $old" | sha256sum -c -
     if test "$manager" = apk; then
-        apk --no-network add --allow-untrusted "./$old"
+        case "$6" in
+            0.1.0-r4)
+                mkdir /tmp/r4keys
+                mv /tmp/adshield-r4.pem /tmp/r4keys/
+                apk --no-network --keys-dir /tmp/r4keys add "./$old" ;;
+            0.1.0-r2|0.1.0-r3) apk --no-network add --allow-untrusted "./$old" ;;
+            *) exit 28 ;;
+        esac
     else
         opkg install "./$old"
     fi
@@ -231,12 +242,12 @@ else
     echo 'PASS rolled back failed fresh install'
     run
 fi
-version 0.1.0-r4
+version 0.1.0-r5
 if test "$fetch" = wget; then
     id=$(jsonfilter -i /tmp/releases.json -e "@[0].assets[@.name='$pkg'].id")
     grep -Fxq "https://api.github.com/repos/hofu337/AdShield/releases/assets/$id" fetched
 else
-    grep -Fxq "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/$pkg" fetched
+    grep -Fxq "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r5/$pkg" fetched
 fi
 service_ok
 luci_ok
@@ -244,7 +255,7 @@ unmodified
 digest_state
 echo 'PASS install, service, DNS and console'
 run update
-version 0.1.0-r4
+version 0.1.0-r5
 service_ok
 luci_ok
 sha256sum -c state.sha
@@ -297,14 +308,14 @@ def payload(archive, args):
     root = args.release
     suffix = '.apk' if args.version == 'SNAPSHOT' or args.version.startswith('25.') else '.ipk'
     arch = ROUTER_ARCH[args.arch]
-    name = f'adshield-{arch}-0.1.0-r4.apk' if suffix == '.apk' else f'adshield_0.1.0-r4_{arch}.ipk'
+    name = f'adshield-{arch}-0.1.0-r5.apk' if suffix == '.apk' else f'adshield_0.1.0-r5_{arch}.ipk'
     current = root/name
     verify(current, root, root/'SHA256SUMS')
     if sha(root/'SHA256SUMS') != sha(HERE.parent/'SHA256SUMS'):
-        raise ValueError('Release checksums differ from committed r4 file')
+        raise ValueError('Release checksums differ from committed r5 file')
     metadata = json.loads(args.api.read_text())
-    if len(metadata) != 1 or metadata[0]['tag_name'] != 'v0.1.0-r4':
-        raise ValueError('Expected an r4-only release API fixture')
+    if len(metadata) != 1 or metadata[0]['tag_name'] != 'v0.1.0-r5':
+        raise ValueError('Expected an r5-only release API fixture')
     for item in (root/'SHA256SUMS', current):
         assets = [a for a in metadata[0]['assets'] if a['name'] == item.name]
         if len(assets) != 1 or assets[0]['digest'] != 'sha256:' + sha(item):
@@ -316,11 +327,20 @@ def payload(archive, args):
         for src, dst in ((script, 'install.sh'), (args.api, 'releases.json'),
                          (current, name), (root/'SHA256SUMS', 'SHA256SUMS')):
             tar.add(src, arcname=dst, recursive=False)
+        if args.version == '21.02.7':
+            # This BusyBox nslookup does not accept a server port.
+            probe = archive.parent/'dns-probe'
+            subprocess.run(['go', 'build', '-trimpath', '-o', probe, './checks/guest'],
+                           cwd=HERE.parent, env=dict(os.environ, GOOS='linux', GOARCH='amd64', CGO_ENABLED='0'),
+                           check=True)
+            tar.add(probe, arcname='dns-probe', recursive=False)
         if args.upgrade_from:
             old = package(args.upgrade_from, args.version, args.arch, False)
-            old_version = re.search(r'0[.]1[.]0-r[23](?=[_.])', old.name)
+            old_version = re.search(r'0[.]1[.]0-r[234](?=[_.])', old.name)
             if not old_version:
-                raise ValueError('Upgrade fixture must be r2 or r3')
+                raise ValueError('Upgrade fixture must be r2, r3 or r4')
+            if old_version[0] == '0.1.0-r4' and suffix == '.apk':
+                tar.add(HERE.parent/'packaging/openwrt/adshield-r4.pem', arcname='adshield-r4.pem', recursive=False)
             tar.add(old, arcname=old.name, recursive=False)
             argv.extend((old.name, sha(old), old_version[0]))
         guest = GUEST.replace('/dev/vdb', '/dev/sdb') if args.arch.startswith('mips') else GUEST
@@ -336,14 +356,16 @@ def payload(archive, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('version', choices=['SNAPSHOT', '22.03.7', '23.05.6', '24.10.5', '25.12.0'])
+    parser.add_argument('version', choices=['SNAPSHOT', '21.02.7', '22.03.7', '23.05.6', '24.10.5', '25.12.0'])
     parser.add_argument('arch', choices=ROUTER_ARCH)
-    parser.add_argument('release', type=Path, help='Flat r4 assets directory including SHA256SUMS')
-    parser.add_argument('api', type=Path, help='GitHub releases?per_page=100 JSON, filtered to r4 only')
+    parser.add_argument('release', type=Path, help='Flat r5 assets directory including SHA256SUMS')
+    parser.add_argument('api', type=Path, help='GitHub releases?per_page=100 JSON, filtered to r5 only')
     parser.add_argument('--fetch', choices=['curl', 'wget'], default='wget')
-    parser.add_argument('--upgrade-from', type=Path, help='r2 or r3 packages directory and SHA256SUMS')
+    parser.add_argument('--upgrade-from', type=Path, help='r2, r3 or r4 packages directory and SHA256SUMS')
     parser.add_argument('--no-luci', action='store_true', help='Exercise a headless OpenWrt snapshot')
     args = parser.parse_args()
+    if args.version in ('21.02.7', '22.03.7', '23.05.6') and args.arch != 'amd64':
+        parser.error('Only x86/64 fixtures available for this version')
     arm = args.arch in ('armv7', 'arm64')
     malta = args.arch.startswith('mips')
     board, env, emulator, cpu = {

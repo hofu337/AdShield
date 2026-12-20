@@ -88,6 +88,7 @@
   "region": "地區",
   "cn": "國內",
   "foreign": "國外",
+  "clientRules": "單一裝置規則（依來源 IP 精確比對網域）",
   "device": "裝置",
   "devices": "所有裝置",
   "captured": "已擷取網域",

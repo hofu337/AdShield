@@ -6,14 +6,14 @@
 
 需要支持 DynamicUser 和 StateDirectory 的 systemd、iproute2、tar、sha256sum、install 和 curl。选择已分配给旁路主机的固定私网 IPv4 地址，确保该地址的 TCP/UDP 53 和 TCP 8088 可用。不要停止其他解析服务来强行腾出端口。请先限制管理界面仅允许可信设备访问。
 
-| `uname -m` | r4 旁路服务 |
+| `uname -m` | r5 旁路服务 |
 |---|---|
-| x86_64 | [下载 x86_64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/adshield-ikuai-external-0.1.0-r4-x86_64.tar.gz) |
-| aarch64 | [下载 ARM64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/adshield-ikuai-external-0.1.0-r4-aarch64.tar.gz) |
+| x86_64 | [下载 x86_64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r5/adshield-ikuai-external-0.1.0-r5-x86_64.tar.gz) |
+| aarch64 | [下载 ARM64 归档](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r5/adshield-ikuai-external-0.1.0-r5-aarch64.tar.gz) |
 
 ## 下载、校验和解包
 
-在旁路主机的空目录内运行。命令按架构选择已核验的 r4 归档，校验失败会停止。
+在旁路主机的空目录内运行。命令按架构选择已核验的 r5 归档，校验失败会停止。
 
 ```sh
 (
@@ -21,12 +21,12 @@
   test ! -e /etc/openwrt_release && test -d /run/systemd/system || exit 1
   arch=$(uname -m)
   case "$arch" in
-    x86_64) expected=0aac87c0e201d745116560cbe42cca8f806cbadd314afae27336cede3fe1533e ;;
-    aarch64) expected=8edbc0f5a1cc5b4260e502eadc4e379a21a1be9b71f379e0c3c79f0b913f26d8 ;;
+    x86_64) expected=b658aa9d77883d03e8c247d450b52d167b8a3cd84d73bd443b86495d821b880b ;;
+    aarch64) expected=eae00497debe2a1981f2132fb6953ed91386bc70c8d00e341890652767bf8c03 ;;
     *) echo "不支持的架构 $arch"; exit 1 ;;
   esac
-  pkg="adshield-ikuai-external-0.1.0-r4-$arch.tar.gz"
-  curl -q -fL --proto '=https' --proto-redir '=https' -o "$pkg" "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r4/$pkg"
+  pkg="adshield-ikuai-external-0.1.0-r5-$arch.tar.gz"
+  curl -q -fL --proto '=https' --proto-redir '=https' -o "$pkg" "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r5/$pkg"
   echo "$expected  $pkg" | sha256sum -c -
   tar -xzf "$pkg"
 )
@@ -37,7 +37,7 @@
 进入刚解包的目录。先将示例地址换成实际地址。第一个是该 Linux 主机的私网 IP，第二个是独立 DNS 上游。上游不得指回旁路服务。
 
 ```sh
-cd "adshield-ikuai-external-0.1.0-r4-$(uname -m)"
+cd "adshield-ikuai-external-0.1.0-r5-$(uname -m)"
 sudo sh ./install.sh install 192.168.10.20 192.168.10.1
 systemctl status adshield.service
 journalctl -u adshield.service
@@ -45,10 +45,26 @@ journalctl -u adshield.service
 
 用一台受控设备测试 `dig @192.168.10.20 example.org` 和 `dig +tcp @192.168.10.20 example.org`。访问 `http://192.168.10.20:8088/`，全新安装的默认用户为 `root`，初始密码为 `password`，请立即改密。确认放行和拦截行为符合预期后，再手动为需要过滤的设备指定该地址作为 DNS。
 
-## 升级与卸载
+## 从 r4 升级到 r5
 
-从核验过的下一版旁路归档目录执行 `sudo sh ./install.sh upgrade`。升级前会把旧程序、服务单元、配置和已有私有数据备份到 `/var/backups/adshield`，服务启动失败时尝试恢复旧程序和服务单元。系统服务的启动检查不能替代 DNS 查询验证。
+在原旁路主机上备份现有配置和私有数据，保留 [r4 归档及校验清单](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r4)。先让客户端使用其他可用 DNS。按上文下载、校验并解包同架构 r5 归档后，从解包位置执行以下命令。已安装的主机跳过首次安装命令。
+
+```sh
+(
+  set -eu
+  cd "adshield-ikuai-external-0.1.0-r5-$(uname -m)"
+  sudo sh ./install.sh upgrade
+  /opt/adshield/adshield -version
+  systemctl is-active adshield.service
+)
+```
+
+归档内的安装器先核验 `FILES.sha256`、主机架构及安装标记，随后把旧程序、服务单元、配置和已有私有数据备份到 `/var/backups/adshield/snapshot.*`。升级沿用原地址及账号。请记录本次快照位置，核实版本、管理登录、UDP 和 TCP 查询均正常后再让客户端使用这台旁路主机。
+
+## 故障恢复和卸载
+
+若升级部署阶段失败，脚本尝试恢复旧程序及服务单元并重新启动。它不会自动恢复数据快照。若服务仍异常，请保持备用 DNS，查看 `journalctl -u adshield.service` 和本次快照。需恢复旧数据时，先停服务并另存当前状态，由管理员核验快照中的 `data.tar.gz`、服务单元与配置，按旧版恢复原目录的内容和权限。systemd 的 DynamicUser 可能使用私有状态目录，保留原有目录映射。
 
 卸载之前先将客户端 DNS 恢复为可用的原地址，再在归档目录执行 `sudo sh ./install.sh remove`。保留状态目录 `/var/lib/adshield`、`/etc/adshield-external.conf`、备份及许可证。重新安装前请先核对和迁移保留文件。
 
-爱快实机和生产局域网尚未验证。
+旁路部署不使用 OpenWrt 的升级脚本、计划任务和数据目录。两种架构的旁路程序已有[隔离验证记录](compatibility.md)。Debian 12 x86_64 虚拟机已通过 systemd 新装、r4 升级、状态备份和卸载保留配置检查。爱快实机、生产局域网和 ARM64 systemd 部署仍待验证。

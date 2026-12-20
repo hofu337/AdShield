@@ -88,6 +88,7 @@
   "region": "Regio",
   "cn": "Binnenland",
   "foreign": "Buitenland",
+  "clientRules": "Regels per bron-IP · exacte domeinen",
   "device": "Apparaat",
   "devices": "Alle apparaten",
   "captured": "Gevonden domeinen",

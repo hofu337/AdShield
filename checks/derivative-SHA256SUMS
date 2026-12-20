@@ -1,0 +1,10 @@
+27e72a3f375ebbe4c1b0c3f7f3461f68912f0ab6a660fb8803b2053d055b1faa  images-R5S-R5C-Series-FriendlyWrt-24.10.tgz
+24ff08d26098ae864bb977c56a38478cc1f0a99996477496b0d65e1f21856f22  images-R5S-R5C-Series-FriendlyWrt-25.12.tgz
+b0e9b52f038148eb4553a5032b180efec468d1a77522b7d995fc497598b08165  immortalwrt-24.10.5-armsr-armv8-generic-ext4-rootfs.img.gz
+6c5c36c530f5ff9ae4d44621cb579b4e4aaf624769b139dd5d9065fcbd423642  immortalwrt-24.10.5-armsr-armv8-generic-kernel.bin
+9fd496400ede9090b418a88bbe19cc795cbc69a15bf977e291707b6b68aff200  immortalwrt-24.10.5-x86-64-generic-ext4-rootfs.img.gz
+b0be3c6c00a7256ee1be9d941d2c4f3c82eb37f12ad2f6b7d2fc3a41144be7ba  immortalwrt-24.10.5-x86-64-generic-kernel.bin
+eb7e4813fdf18bbf6789cf56ec3020a89ccd2893b88f063d810d1bdeb1478b85  immortalwrt-25.12.0-armsr-armv8-generic-ext4-rootfs.img.gz
+d171eed449fb34c8066301049e92589f55a29b9f43f998ddeb8819642cec4ff9  immortalwrt-25.12.0-armsr-armv8-generic-kernel.bin
+18896146dd2a32762f64f15e0b3fc0f48d6d03c8ee17e47bdf0beeddd58aaddd  immortalwrt-25.12.0-x86-64-generic-ext4-rootfs.img.gz
+eb067777381ce43d7a67811b085a07852ddb8ad03df41a3807cab31652b7c400  immortalwrt-25.12.0-x86-64-generic-kernel.bin

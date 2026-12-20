@@ -243,6 +243,13 @@ func (s retryState) failed(now time.Time) retryState {
 
 func (e *Engine) due() {
 	now := time.Now()
+	interval := int64(86400)
+	if e.refreshHint.Swap(false) {
+		interval = 4 * 3600
+		if e.low {
+			interval = 12 * 3600
+		}
+	}
 	for _, f := range e.live.Load().Feeds {
 		if !f.Enabled {
 			continue
@@ -254,7 +261,7 @@ func (e *Engine) due() {
 			if now.Before(retry.next) {
 				continue
 			}
-		} else if f.idx != nil && f.Updated <= now.Unix() && now.Unix()-f.Updated < 86400 {
+		} else if f.idx != nil && f.Updated <= now.Unix() && now.Unix()-f.Updated < interval {
 			continue
 		}
 		e.schedule(f.ID)
@@ -384,10 +391,11 @@ func (e *Engine) download(id string) error {
 		if len(normalized) > max {
 			return invalid
 		}
-		f.Digest = fmt.Sprintf("%x", sha256.Sum256(normalized))
+		fingerprint := sha256.Sum256(normalized)
+		f.Digest = hex.EncodeToString(fingerprint[:])
 		f.ETag = resp.Header.Get("ETag")
 		f.Modified = resp.Header.Get("Last-Modified")
-		if fingerprint := sha256.Sum256(normalized); f.idx == nil || fingerprint != f.content {
+		if f.idx == nil || fingerprint != f.content {
 			f.idx = makeIndex(names)
 			f.mask = 1
 			f.content = fingerprint
@@ -531,7 +539,7 @@ func (p *policy) refreshMembership() {
 		for name, r := range p.Black {
 			if r.Enabled && r.Source == "subscription" {
 				evidence := p.unified.lookup(name, fnv40(name))
-				if !trustedEvidence(evidence, p.enabled) {
+				if !p.trustedEvidence(name, evidence) {
 					delete(p.Black, name)
 				}
 			}

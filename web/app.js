@@ -469,7 +469,17 @@ function logs({items}){
     table(['time','category','message'],items.slice(offset,offset+limit).map(row=>[stamp(row.time),esc(t(row.category)),[logMessage(row)]]))+'</article>'
 }
 
-function settings({sys:s,stats,browser}){
+function clientDialog(ip) {
+  const row=state.clients?.[ip]
+  const attrs='required dir="ltr" maxlength="45" placeholder="IPv4 / IPv6"'+(row?' readonly':'')
+  const body=field('device','device',ip,'text',attrs)+
+    multi('allow','white',(row?.allow||[]).join('\n'))+
+    multi('deny','black',(row?.deny||[]).join('\n'))+
+    '<small>'+t('domains')+'</small>'
+  modal('clientRules',form('clientRule',body))
+}
+
+function settings({sys:s,stats,browser,clients}){
   const address='required dir="ltr" placeholder="IP:port"'
   const dnsSettings=`<form class="stack" id="settings">
     ${select('mode','mode',[['dnsmasq','dnsmasq'],['adguard','AdGuard Home'],'external'],s.mode,true)}
@@ -482,6 +492,9 @@ function settings({sys:s,stats,browser}){
     ['version',esc(s.version)],['system',esc(s.os)+' · '+esc(s.arch)],
     ['memory',s.ramMB?n(s.ramMB)+' MB':t('na')],['disk',s.diskMB?n(s.diskMB)+' MB':t('na')],
     ['autoStart',pill(s.autoStart)],['uptime',duration(s.uptime)]])
+  const policies=Object.entries(clients||{})
+  const clientTable=btn('addClient','add','primary','','add')+(policies.length?table(['device','white','black','actions'],
+    policies.map(([ip,c])=>[esc(ip),n(c.allow?.length||0),n(c.deny?.length||0),[mini('editClient','edit',ip)+mini('dropClient','delete',ip)]])):'')
   const pauses=Object.entries(stats.pauses||{})
   const pauseForm=`<form class="stack" id="pause"><div class="row">
     ${devices(stats,'','target')}${field('seconds','seconds','300','number','required min="1" max="86400"')}
@@ -503,6 +516,7 @@ function settings({sys:s,stats,browser}){
     <div class="stack">
       ${box('config',dnsSettings)}
       ${box('observe','<div class="actions">'+check('auto','autoObserve',stats.observe.auto)+devices(stats,stats.observe.device,'watch')+'</div>')}
+      ${box('clientRules',clientTable)}
       ${box('pause',pauseForm)}
       ${box('browser',extension)}
     </div>
@@ -523,8 +537,8 @@ async function data(){
       return {sys,stats,points:history.points||[]}
     }
     case 'settings':{
-      const [sys,stats,browser]=await Promise.all([api('system'),api('stats'),api('browser')])
-      return {sys,stats,browser}
+      const [sys,stats,browser,clients]=await Promise.all([api('system'),api('stats'),api('browser'),api('clientRules',{action:'list'})])
+      return {sys,stats,browser,clients}
     }
     case 'black': case 'white': return api('rules',{kind:route,search,offset,limit})
     case 'subscriptions': return api('subscriptions')
@@ -717,6 +731,11 @@ async function click(action,id,el){
   switch(action){
     case 'logout': await api('logout');return signout()
     case 'close':return dialog.close()
+    case 'addClient':return clientDialog('')
+    case 'editClient':return clientDialog(id)
+    case 'dropClient':
+      if(confirmAction('delete',id))return mutate('clientRules',{device:id,action:'remove'})
+      return
     case 'refresh':return refresh()
     case 'start':case 'stop':case 'mark':return mutate('observe',{action,device:state.stats.observe.device||''})
     case 'undoObserve':if(confirmAction('undo'))return mutate('observe',{action:'undo'});return
@@ -827,6 +846,12 @@ async function submitted(id,f){
       if(['web','dnsAddr','upstream','mode','trial'].some(k=>state.sys[k]!==f[k])&&
          !confirmAction('save',t('networkConfirm')+'\n'+connectionDetails(f)))return
       return mutate('settings',{...f,refresh:+f.refresh,logLimit:+f.logLimit,confirm:true})
+    case 'clientRule':{
+      const allow=lines(f.allow),deny=lines(f.deny)
+      if(!allow.length&&!deny.length)throw Error('invalid')
+      const action=dialog.querySelector('[name=device]').readOnly?'edit':'add'
+      return mutate('clientRules',{action,device:f.device.trim(),allow,deny})
+    }
     case 'pause':
       if(!confirmAction('pause',(f.target||t('devices'))+' · '+f.seconds+' s'))return
       return mutate('pause',{device:f.target,seconds:+f.seconds})

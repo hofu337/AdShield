@@ -88,6 +88,7 @@
   "region": "Wilayah",
   "cn": "Tempatan",
   "foreign": "Luar negara",
+  "clientRules": "Peraturan IP sumber · domain tepat",
   "device": "Peranti",
   "devices": "Semua peranti",
   "captured": "Domain dikesan",

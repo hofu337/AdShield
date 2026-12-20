@@ -111,7 +111,7 @@ def verify(tag, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", default="v0.1.0-r4")
+    parser.add_argument("--tag", default="v0.1.0-r5")
     parser.add_argument("--manifest", type=Path, default=Path(__file__).resolve().parents[1] / SUMS)
     parser.add_argument("--report", type=Path, help="全部通过后写入 JSON 报告")
     args = parser.parse_args()

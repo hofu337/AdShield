@@ -88,6 +88,7 @@
   "region": "地区",
   "cn": "国内",
   "foreign": "国外",
+  "clientRules": "单设备规则（按来源 IP 精确匹配域名）",
   "device": "设备",
   "devices": "全部设备",
   "captured": "已抓取域名",

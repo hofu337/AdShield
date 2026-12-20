@@ -241,6 +241,9 @@ func installFeed(backup obj) func() {
 	}
 	return func() { defer cleanup(); api("restore", obj{"backup": backup, "confirm": true}, 200) }
 }
+
+var dnsOnly = flag.Bool("dns-only", false, "verify local listeners and exit")
+
 func run() {
 	flag.Parse()
 	check(*confirmed, "requires -confirm-isolated and a disposable offline OpenWrt VM")
@@ -262,6 +265,9 @@ func run() {
 	all(upstream, "localhost", "127.0.0.1", "::1")
 	all(filter, "localhost", "127.0.0.1", "::1")
 	fmt.Println("PASS dnsmasq 53 + filter 5354 localhost A/AAAA UDP/TCP before fixture")
+	if *dnsOnly {
+		return
+	}
 	web.Jar, err = cookiejar.New(nil)
 	must(err)
 	api("system", nil, 401)
@@ -385,6 +391,9 @@ func main() {
 		}
 	}()
 	run()
+	if *dnsOnly {
+		return
+	}
 	check(get("stats")["black"] == float64(0) && get("stats")["white"] == float64(0), "backup not restored")
 	get("logout")
 	api("session", nil, 401)

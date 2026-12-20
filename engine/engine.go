@@ -44,6 +44,7 @@ type Engine struct {
 	tx          sync.Mutex
 	live        atomic.Pointer[policy]
 	updates     chan string
+	refreshHint atomic.Bool
 	mu          sync.Mutex
 	stats       counters
 	observe     batch
@@ -57,6 +58,9 @@ type Engine struct {
 	undo        map[string]ruleDelta
 }
 type policy struct {
+	labels        []string
+	aiLimit       int
+	Clients       map[string]clientRules `json:",omitempty"`
 	Black         map[string]Rule
 	White         map[string]Rule
 	Feeds         []feed
@@ -186,6 +190,7 @@ func (e *Engine) Restore(b json.RawMessage) error {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return invalid
 	}
+	p.labels, p.aiLimit = e.live.Load().labels, e.live.Load().aiLimit
 	if err := e.validate(&p); err != nil {
 		return err
 	}
@@ -200,12 +205,13 @@ func (e *Engine) Restore(b json.RawMessage) error {
 	e.recent = map[string]observationStamp{}
 	e.progress = map[string]string{}
 	clear(e.retries)
+	e.refreshHint.Store(false)
 	e.mu.Unlock()
 	e.due()
 	return nil
 }
 func (e *Engine) validate(p *policy) error {
-	if p == nil || p.Black == nil || p.White == nil || !validIP(p.Device) || len(p.Black)+len(p.White) > 50000 || len(p.Feeds) > 16 {
+	if p == nil || !validClients(p.Clients) || p.Black == nil || p.White == nil || !validIP(p.Device) || len(p.Black)+len(p.White) > 50000 || len(p.Feeds) > 16 {
 		return invalid
 	}
 	for _, m := range []map[string]Rule{p.Black, p.White} {
@@ -300,6 +306,8 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		return nil, invalid
 	}
 	switch op {
+	case "clientRules":
+		return e.editClient(r, data)
 	case "rules":
 		return e.rules(r)
 	case "rule":
@@ -559,4 +567,25 @@ func (e *Engine) filterClient(ip string, loopback bool, now int64) bool {
 	}
 	p := *e.pauses.Load()
 	return p["all"] <= now && p[ip] <= now
+}
+
+// SetPolicyData applies signed, bounded data only. It never enables a model
+// or adds a domain to a list. The existing subscription must still match.
+func (e *Engine) SetPolicyData(kind string, labels []string, limit int) {
+	e.tx.Lock()
+	defer e.tx.Unlock()
+	p := e.live.Load().clone()
+	switch kind {
+	case "recognition":
+		p.labels = slices.Clone(labels)
+		p.refreshMembership()
+	case "ai":
+		if limit < 0 || limit > 32 {
+			return
+		}
+		p.aiLimit = limit
+	default:
+		return
+	}
+	e.live.Store(p)
 }
