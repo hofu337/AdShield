@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0-r5"
+const version = "0.1.0-r6"
 
 type object = map[string]any
 type settings struct {
@@ -38,6 +38,7 @@ type config struct {
 	BrowserToken string
 	Filters      filters
 	Models       []model
+	Routers      []routerRecord `json:",omitempty"`
 }
 type snapshot struct {
 	Version  int
@@ -46,22 +47,24 @@ type snapshot struct {
 	Policy   json.RawMessage
 }
 type app struct {
-	dir        string
-	e          *engine.Engine
-	started    time.Time
-	actual     settings
-	service    bool
-	restart    chan struct{}
-	key        []byte
-	mu         sync.Mutex
-	cfg        config
-	auth       sync.Mutex
-	sessions   map[string]session
-	limits     map[string]throttle
-	models     sync.Mutex
-	advice     adviceCache // protected by models, never persisted
-	diagnostic chan struct{}
-	cpu        cpuSample
+	dir          string
+	e            *engine.Engine
+	started      time.Time
+	actual       settings
+	service      bool
+	restart      chan struct{}
+	key          []byte
+	mu           sync.Mutex
+	cfg          config
+	auth         sync.Mutex
+	sessions     map[string]session
+	limits       map[string]throttle
+	models       sync.Mutex
+	advice       adviceCache // protected by models, never persisted
+	diagnostic   chan struct{}
+	routerProbe  sync.Mutex
+	routerChecks map[string]routerCheck
+	cpu          cpuSample
 }
 
 var bad = errors.New("invalid")
@@ -162,7 +165,7 @@ func newApp(dir string, s settings, service bool) (*app, error) {
 		}
 	} else if err != nil {
 		return nil, err
-	} else if json.Unmarshal(raw, &a.cfg) != nil || !a.cfg.Settings.valid() || len(a.cfg.BrowserToken) != 64 || !a.cfg.Filters.valid() {
+	} else if json.Unmarshal(raw, &a.cfg) != nil || !a.cfg.Settings.valid() || len(a.cfg.BrowserToken) != 64 || !a.cfg.Filters.valid() || !validRouters(a.cfg.Routers) {
 		return nil, bad
 	}
 	if _, err = bcrypt.Cost([]byte(a.cfg.PasswordHash)); err != nil {

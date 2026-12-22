@@ -59,6 +59,37 @@ async function test(){
    await sleep(90)
    assert(!q('#main #err:not([hidden])'),route+' '+q('#main').textContent.slice(-120))
    assert(q('#main').textContent.trim().length>=8,route)
+   if(route==='network'){
+    await until(()=>q('#diagnose'))
+    const body=q('main').textContent
+    assert(body.indexOf('IPv4')<body.indexOf('IPv6')&&body.indexOf('IPv6')<body.indexOf('路由器接入管理'))
+    w.confirm=()=>true
+    q('[data-action=newRouter]').click()
+    await until(()=>q('dialog[open] #managedRouter'))
+    q('#managedRouter [name=name]').value='Lab'
+    q('#managedRouter [name=host]').value='fd00::11'
+    q('#managedRouter [type=submit]').click()
+    await until(()=>q('[data-action=bindRouter]'))
+    q('[data-action=bindRouter]').click()
+    await until(()=>q('[data-action=lockRouter]'))
+    q('[data-action=lockRouter]').click()
+    await until(()=>q('[data-action=unlockRouter]'))
+    assert(!q('[data-action=editRouter]')&&!q('[data-action=removeRouter]'))
+    w.confirm=()=>false
+    q('[data-action=unlockRouter]').click()
+    await sleep(60); assert(q('[data-action=unlockRouter]'))
+    w.confirm=()=>true
+    q('[data-action=unlockRouter]').click()
+    await until(()=>q('[data-action=editRouter]'))
+    q('[data-action=editRouter]').click()
+    await until(()=>q('#managedRouter [name=host]'))
+    q('#managedRouter [name=host]').value='router.lan'
+    q('#managedRouter [type=submit]').click()
+    await until(()=>q('[data-action=bindRouter]'))
+    q('[data-action=removeRouter]').click()
+    await until(()=>!q('[data-action=removeRouter]'))
+    console.log('PASS network sections, router binding, locking, cancel, unlock, edit, address rebind and delete')
+   }
    if(route==='settings'){
     w.confirm=()=>true
     q('[data-action=addClient]').click()

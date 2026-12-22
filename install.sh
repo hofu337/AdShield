@@ -310,6 +310,9 @@ fetch_package() {
     if [ "$ver" = 0.1.0-r5 ]; then
         verify_sha "$WORK/sums" 1ac933e97dc54f95fd8f4eed7478186097696f2ebcc7e34e75aa1ed6f55346e5
     fi
+    if [ "$ver" = 0.1.0-r6 ]; then
+        verify_sha "$WORK/sums" 50a3f64b5573c0bd0f0f1032f8955dea0394c7c720676fba410059164dfd4ec9
+    fi
     verify_sha "$WORK/sums" "${mh#sha256:}"
     sum=$(awk -v name="$pkg" 'NF==2 && $2==name {count++;v=$1} END{if(count==1) print v}' "$WORK/sums")
     [ -n "$sum" ] && [ "sha256:$sum" = "$ph" ] || die '安装包摘要缺失、重复或与 GitHub 记录不一致。'

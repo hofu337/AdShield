@@ -289,6 +289,8 @@ func (a *app) action(op string, b []byte) (any, error) {
 		return a.modelList(), nil
 	case "model":
 		return a.modelAction(b)
+	case "routers":
+		return a.routerAction(b)
 	case "diagnose":
 		return a.diagnose(b)
 	case "browser", "saveBrowser":

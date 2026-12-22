@@ -23,10 +23,32 @@ type bucket struct {
 	Time    int64
 	Regions [3]counts
 }
+
+// DNSActivity is volatile evidence from the DNS listener, never inferred from
+// browser reports, a neighbour entry or the historical chart on disk.
+type DNSActivity struct {
+	Seen     int64 `json:"seen"`
+	Filtered int64 `json:"filtered"`
+	Blocked  int64 `json:"blocked"`
+}
+
+func (e *Engine) DNSActivity() map[string]DNSActivity {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make(map[string]DNSActivity)
+	for ip, s := range e.history {
+		if ip != "" && s.activity.Seen != 0 {
+			out[ip] = s.activity
+		}
+	}
+	return out
+}
+
 type series struct {
-	Live  [60]bucket
-	Hours [720]bucket
-	Last  int64
+	activity DNSActivity
+	Live     [60]bucket
+	Hours    [720]bucket
+	Last     int64
 }
 type point struct {
 	Time     int64  `json:"time"`
@@ -183,6 +205,15 @@ func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, f
 		observed = e.capture(now, ip, n, d)
 	}
 	e.record(now, ip, region(n), blocked, 0, observed)
+	if s := e.history[ip]; s != nil && ip != "" {
+		s.activity.Seen = max(s.activity.Seen, now)
+		if !failed && filtered && n != "" {
+			s.activity.Filtered = max(s.activity.Filtered, now)
+			if d.block {
+				s.activity.Blocked = max(s.activity.Blocked, now)
+			}
+		}
+	}
 }
 func (e *Engine) record(now int64, ip, where string, dns, web, observed int) {
 	i := 2

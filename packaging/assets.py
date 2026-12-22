@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import zipfile
 import build
+import istore
 from release import inventory
 
 
@@ -45,8 +46,10 @@ def main():
         if name.endswith(".apk"):
             name = f"adshield-{src.parent.name}-{build.VER}.apk"
         shutil.copy2(src, dest / name)
-    archive(dest / f"AdShield-{build.VER}-packages.zip",
-            [("packages/" + src.relative_to(folder).as_posix(), src) for src in tree])
+    installers = istore.bundles(dest)
+    members = [("packages/" + src.relative_to(folder).as_posix(), src) for src in tree]
+    members.extend(("istore/" + src.name, src) for src in installers)
+    archive(dest / f"AdShield-{build.VER}-packages.zip", members)
     ext = build.ROOT / "extension"
     members = [(n, ext / n) for n in ("content.js", "manifest.json", "options.html",
                                      "options.js", "policy.mjs", "worker.js")]

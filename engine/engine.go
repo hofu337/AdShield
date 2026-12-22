@@ -32,6 +32,8 @@ type Engine struct {
 	stop     sync.Once
 	servers  []*dns.Server
 	serving  atomic.Int32
+	probeMu  sync.Mutex
+	probe    atomic.Pointer[diagnosticRequest]
 	upstream atomic.Value
 	trial    atomic.Value
 	advisor  atomic.Value

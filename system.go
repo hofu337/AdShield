@@ -161,8 +161,15 @@ func (a *app) diagnose(b []byte) (any, error) {
 			seen[v] = true
 		}
 	}
+	hardware := a.networkHardware()
+	ports := hardware["interfaces"].([]networkPort)
+	resolv, _ := os.ReadFile("/etc/resolv.conf")
+	v4 := familyInfo(ports, string(resolv), proc("net/route"), false)
+	v6 := familyInfo(ports, string(resolv), proc("net/ipv6_route"), true)
 	results := make([]object, len(servers))
 	var wg sync.WaitGroup
+	wg.Go(func() { a.testFamily(&v4, dns.TypeA) })
+	wg.Go(func() { a.testFamily(&v6, dns.TypeAAAA) })
 	for i, server := range servers {
 		wg.Add(1)
 		go func() {
@@ -171,7 +178,14 @@ func (a *app) diagnose(b []byte) (any, error) {
 			n := 0
 			for j := 0; j < 3; j++ {
 				start := time.Now()
-				if probe(server, 2*time.Second) {
+				var ok bool
+				if i == 0 {
+					m, _ := a.e.DiagnosticQuery(false, dns.TypeA, 2*time.Second)
+					ok = diagnosticAddress(m, false)
+				} else {
+					ok = probe(server, 2*time.Second)
+				}
+				if ok {
 					total += time.Since(start)
 					n++
 				}
@@ -201,5 +215,5 @@ func (a *app) diagnose(b []byte) (any, error) {
 		issues = append(issues, "port_conflict")
 	}
 	a.e.Log("network", fmt.Sprintf("DNS probe %d servers %v", len(results), issues))
-	return object{"results": results, "issues": issues}, nil
+	return object{"results": results, "issues": issues, "hardware": hardware, "ipv4": v4, "ipv6": v6}, nil
 }

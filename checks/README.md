@@ -2,33 +2,42 @@
 
 [最初的环境检测记录](original-checks.md)仅记录取得源码前的情况。[历史验证摘要](../docs/validation.md)和独立报告包记录 r3 结果。以下命令在项目根目录执行。
 
-[r5 测试报告](../docs/compatibility.md)和[设备清单](../docs/targets.md)记录当前验证范围。[OpenWrt 目录](../docs/devices.md)说明各型号对应的上游构建目标。[r3 安装器验证](../docs/ssh-validation.md)作为历史记录保留。
+[r6 测试报告](../docs/compatibility.md)和[设备清单](../docs/targets.md)记录当前验证范围。[OpenWrt 目录](../docs/devices.md)说明各型号对应的上游构建目标。[r3 安装器验证](../docs/ssh-validation.md)作为历史记录保留。
 
-## r5 附件与安装器复验
+## r6 附件与安装器复验
 
-公开发布后可用以下命令逐个下载 24 个附件，核对文件名、长度、GitHub 摘要和仓库 [SHA256SUMS](../SHA256SUMS)。工具只保存校验报告，不保存附件。第二条命令生成仅含 r5 的 GitHub API 数组供虚拟机回放。
+公开发布后可用以下命令逐个下载 33 个附件（含 9 份 iStore `.run` 和校验清单），核对文件名、长度、GitHub 摘要和仓库 [SHA256SUMS](../SHA256SUMS)。工具只保存校验报告，不保存附件。第二条命令生成仅含 r6 的 GitHub API 数组供虚拟机回放。
 
 ```sh
-python3 -B checks/verify_release_assets.py --tag v0.1.0-r5 --report ../adshield-r5-assets.json
-curl -q -fsS https://api.github.com/repos/hofu337/AdShield/releases/tags/v0.1.0-r5 | python3 -c 'import json, sys; print(json.dumps([json.load(sys.stdin)]))' > ../r5.json
+python3 -B checks/verify_release_assets.py --tag v0.1.0-r6 --report ../adshield-r6-assets.json
+curl -q -fsS https://api.github.com/repos/hofu337/AdShield/releases/tags/v0.1.0-r6 | python3 -c 'import json, sys; print(json.dumps([json.load(sys.stdin)]))' > ../r6.json
 ```
 
-将原名的 r5 安装包和外层 SHA256SUMS 放在同一目录 `../assets-r5`。升级测试使用解压后的 r4 安装包 ZIP 目录 `../r4/packages`，保留内部层级和清单。按下文准备镜像与 QEMU。以下命令使用无网络的临时虚拟机，wget 和 curl 回放本地文件，实际执行客机包管理器。回放不验证公网下载。
+将原名的 r6 安装包和外层 SHA256SUMS 放在同一目录 `../assets-r6`。升级测试使用解压后的 r5 安装包 ZIP 目录 `../r5/packages`，保留内部层级和清单。按下文准备镜像与 QEMU。以下命令使用无网络的临时虚拟机，wget 和 curl 回放本地文件，实际执行客机包管理器。回放不验证公网下载。
 
 ```sh
 export VM_IMAGES=/absolute/path/to/images
-python3 -B checks/installer_vm.py 21.02.7 amd64 ../assets-r5 ../r5.json --fetch wget
-python3 -B checks/installer_vm.py 24.10.5 amd64 ../assets-r5 ../r5.json --fetch wget
-python3 -B checks/installer_vm.py 25.12.0 arm64 ../assets-r5 ../r5.json --fetch wget --upgrade-from ../r4/packages
-python3 -B checks/installer_vm.py 24.10.5 amd64 ../assets-r5 ../r5.json --fetch curl --upgrade-from ../r4/packages
-python3 -B checks/installer_vm.py SNAPSHOT amd64 ../assets-r5 ../r5.json --fetch wget --no-luci
+python3 -B checks/installer_vm.py 21.02.7 amd64 ../assets-r6 ../r6.json --fetch wget
+python3 -B checks/installer_vm.py 24.10.5 amd64 ../assets-r6 ../r6.json --fetch wget
+python3 -B checks/installer_vm.py 25.12.0 arm64 ../assets-r6 ../r6.json --fetch wget --upgrade-from ../r5/packages
+python3 -B checks/installer_vm.py 24.10.5 amd64 ../assets-r6 ../r6.json --fetch curl --upgrade-from ../r5/packages
+python3 -B checks/installer_vm.py SNAPSHOT amd64 ../assets-r6 ../r6.json --fetch wget --no-luci
 ```
 
-检查最后的 `ADSHIELD_INSTALLER_VM_OK`。脚本先注入损坏文件确认在安装前拒绝，再注入包管理器安装后的故障，核实回滚。正常路径检查服务、DNS、同版本更新、计划任务不重启、卸载保留配置及 dnsmasq 进程和网络配置不变。升级时通过 `--rollback-package` 提供旧包。r4 的 APK 使用 [adshield-r4.pem](../packaging/openwrt/adshield-r4.pem) 验签。r2、r3 旧 APK 仅用于历史版本恢复测试。
+检查最后的 `ADSHIELD_INSTALLER_VM_OK`。脚本先注入损坏文件确认在安装前拒绝，再注入包管理器安装后的故障，核实回滚。正常路径检查服务、DNS、同版本更新、计划任务不重启、卸载保留配置及 dnsmasq 进程和网络配置不变。升级时通过 `--rollback-package` 提供旧包。r4、r5 和 r6 的 APK 使用 [adshield-r4.pem](../packaging/openwrt/adshield-r4.pem) 验签。r2、r3 旧 APK 仅用于历史版本恢复测试。
 
 对 24.10.5 和 25.12.0，`arch` 还可选 `armv7`、`mips`、`mipsle`，对应环境变量 `QEMU_ARMV7`、`QEMU_MIPS`、`QEMU_MIPSLE`。分别使用 armsr/armv7、malta/be 和 malta/le 的内核与 ext4 根文件系统。Malta 的 IDE 数据盘使用临时写时复制层。客机验证无网络路由，仅允许回环和处于关闭状态的内核虚拟 hwsim0。
 
 滚动快照可能已更新。需要对应 [VM-SHA256SUMS](VM-SHA256SUMS) 的镜像，请勿绕过摘要校验。
+
+## iStore 上传复验
+
+在包含全部 33 个文件的发布目录上运行以下命令。第一条逐个检查 9 份 `.run`、内部包和许可证。第二条还会启动临时 x86_64 虚拟机，测试 iStore 的上传与安装流程。镜像版本、校验和及验收条件见 [iStore 说明](../docs/istore.md#复验上传流程)。其他架构的归档检查不能证明上传安装成功。
+
+```sh
+python3 -B checks/istore_vm.py ../assets-r6
+python3 -B checks/istore_vm.py ../assets-r6 --image /path/to/istoreos-25.12.6-2026112721-x86-64-squashfs-combined.img.gz
+```
 
 ## 本机测试
 
@@ -89,21 +98,21 @@ python3 -B checks/isolated_vm.py 24.10.5 amd64 ../packages --fixtures /absolute/
 python3 -B checks/isolated_vm.py 25.12.0 amd64 ../packages --fixtures /absolute/path/to/fixtures
 ```
 
-- `../packages` 是 r5 安装包 ZIP 解压后的目录，须包含内部 SHA256SUMS。程序只读取目标格式和架构的唯一包。升级与失败回滚验证请使用上方 installer_vm.py 的 `--upgrade-from` 参数。旧版 [openwrt_vm.py](openwrt_vm.py) 保留用于简化的 x86_64 冒烟测试。
+- `../packages` 是 r6 安装包 ZIP 解压后的目录，须包含内部 SHA256SUMS。程序只读取目标格式和架构的唯一包。升级与失败回滚验证请使用上方 installer_vm.py 的 `--upgrade-from` 参数。旧版 [openwrt_vm.py](openwrt_vm.py) 保留用于简化的 x86_64 冒烟测试。
 - `--fixtures` 指向含 awa.txt 和 hgz.txt 的目录，须与 [RULE-SHA256SUMS](RULE-SHA256SUMS) 和客户机内置摘要完全相符。规则源会变化，交付保留订阅设置和摘要，未再分发第三方清单。缺少快照时省略该选项，程序会明确跳过订阅自动黑名单检查。
 - 标准测试要求输出 ADSHIELD_GUEST_OK 和 ADSHIELD_VM_OK。外部模式只验证 Linux 可执行文件，要求 ADSHIELD_EXTERNAL_BINARY_OK。不会在 OpenWrt 运行爱快配套的 systemd 安装脚本。
 
 ## 历史 r3 日志核对
 
-仅在 r3 源码根目录使用配套的 r3 软件包和报告归档执行。此历史工具按 r3 的文件布局、版本及日志标记检查，不能用于验收 r5。
+仅在 r3 源码根目录使用配套的 r3 软件包和报告归档执行。此历史工具按 r3 的文件布局、版本及日志标记检查，不能用于验收 r6。
 
 ```sh
 python3 -B checks/audit.py ../packages ../reports > measurements.csv
 cmp measurements.csv ../reports/measurements.csv
 ```
 
-## r4 升级至 r5 的状态兼容性与查找基准
+## r5 升级至 r6 的状态兼容性与查找基准
 
-使用相同主机工具链分别从 r4、r5 源码根目录执行 `go build -trimpath -o /path/to/对应版本 .`。再在 r5 源码根目录运行 `python3 -B checks/upgrade_state.py /path/to/r4 /path/to/r5`。此测试在临时目录创建私有状态，验证修改后的密码、密钥、设置、订阅开关、自动观察、手动规则和旧版备份恢复，不读取生产配置。
+使用相同主机工具链分别从 r5、r6 源码根目录执行 `go build -trimpath -o /path/to/对应版本 .`。再在 r6 源码根目录运行 `python3 -B checks/upgrade_state.py /path/to/r5 /path/to/r6`。此测试在临时目录创建私有状态，验证修改后的密码、密钥、设置、订阅开关、自动观察、手动规则和旧版备份恢复，不读取生产配置。
 
 在已准备固定规则快照的环境执行 `ADSHIELD_LIST_DIR=/path/to/fixtures go test -run '^$' -bench='TwoFeeds|Lookup100K' -benchmem -count=3 ./engine`。TwoFeeds 每个子测试重复查询一个域名，主要衡量缓存已命中的决策开销。快照版本见 RULE-SHA256SUMS。订阅变化可能改变个别基准域名的预期结果。

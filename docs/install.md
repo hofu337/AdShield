@@ -2,6 +2,8 @@
 
 安装前保留路由器管理通道和先前软件包。默认账号为 `root`、密码为 `password`，仅属于 AdShield。请在受信任、隔离的局域网进行首次配置并尽快改密。默认 HTTP 不加密，不应直接暴露在访客网络或广域网。可通过管理隧道访问，或在手动启动时指定 `-tls-cert` 和 `-tls-key`。
 
+[下载 r6](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r6) · [按设备与架构选包](targets.md) · [iStore 手动上传 .run](istore.md) · [爱快旁路](ikuai.md)
+
 ## SSH 自动安装
 
 在可信网络内以 root 使用 SSH。以下命令下载 [main 分支脚本](../install.sh)，下载成功才执行，退出后清理临时文件。脚本会以管理员权限操作本机，运行前可以先下载审阅。所有安装命令都需能访问 GitHub、正确的系统时间和可信 CA。**如果路由器是爱快，请转到[独立部署指南](ikuai.md)。**
@@ -65,18 +67,18 @@
 以上一键命令会下载 main 分支的最新安装器。若希望固定使用本次测试过的脚本，可执行下面这条命令。它会先核对脚本本身的 SHA-256，再运行 `check` 检测和校验最新兼容安装包。把最后的 `check` 改为 `install` 即可安装。
 
 ```sh
-(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/v0.1.0-r5/install.sh && echo "9d7f7c7891b09dcb96097a1ca892e5f19531e124dcf2b442d0d87e5f179f6315  $s" | sha256sum -c - && sh "$s" check)
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/v0.1.0-r6/install.sh && echo "30d852d75b26656e2e725991aa77ebae8ed416d592d42509a89a1747e1293c03  $s" | sha256sum -c - && sh "$s" check)
 ```
 
-### 从 r4 升级到 r5
+### 从 r5 升级到 r6
 
-保留 [r4 安装包和校验清单](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r4)，单独安全备份 `/etc/adshield`，然后按上文运行 `check`。核实候选版本、包架构和管理地址，再执行 `update`。精简固件两步都要加 `--no-luci`。原账号、密码、配置和规则继续使用。升级后运行 `/usr/sbin/adshield -version`、`/etc/init.d/adshield status`，检查原密码登录、放行与拦截，再恢复计划任务。
+保留 [r5 安装包和校验清单](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r5)，单独安全备份 `/etc/adshield`，然后按上文运行 `check`。核实候选版本、包架构和管理地址，再执行 `update`。精简固件两步都要加 `--no-luci`。原账号、密码、配置和规则继续使用。升级后运行 `/usr/sbin/adshield -version`、`/etc/init.d/adshield status`，检查原密码登录、放行与拦截，再恢复计划任务。
 
-固定脚本版本只固定安装器。它仍选择最新兼容的 Release。需要指定 r5 时，请按下文的[手动安装与升级](#安装与升级)核验并安装 r5 文件。手动方式需自行备份、回退和维护 LuCI 入口。
+固定脚本版本只固定安装器。它仍选择最新兼容的 Release。需要指定 r6 时，请按下文的[手动安装与升级](#安装与升级)核验并安装 r6 文件。手动方式需自行备份、回退和维护 LuCI 入口。
 
 ### 定时升级
 
-默认仅自动刷新启用的规则订阅，域名索引随订阅重建。核心引擎与程序一同升级。固件识别和安装逻辑在安装器内，定时任务不会自动替换该脚本。软件定时升级由管理员选择启用。将核验过的 r5 脚本保存为 root 独占、其他用户不可写的 `/root/adshield-install.sh`，在现有计划任务中按需加入下面一行。不要用它覆盖已有任务。
+默认仅自动刷新启用的规则订阅，域名索引随订阅重建。核心引擎与程序一同升级。固件识别和安装逻辑在安装器内，定时任务不会自动替换该脚本。软件定时升级由管理员选择启用。将核验过的 r6 脚本保存为 root 独占、其他用户不可写的 `/root/adshield-install.sh`，在现有计划任务中按需加入下面一行。不要用它覆盖已有任务。
 
 ```cron
 17 4 * * * /bin/sh /root/adshield-install.sh auto-update
@@ -86,9 +88,9 @@
 
 ### 签名策略更新与回退
 
-r5 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上限](../policies/ai.json)。前者仅用于已有订阅证据的判断，后者只限制每批处理数量。更新不会启用模型、设置服务地址、发送查询记录或直接增删黑白名单。两个通道均须管理员主动执行或添加定时任务。
+r6 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上限](../policies/ai.json)。前者仅用于已有订阅证据的判断，后者只限制每批处理数量。更新不会启用模型、设置服务地址、发送查询记录或直接增删黑白名单。两个通道均须管理员主动执行或添加定时任务。
 
-在已安装 r5 的 OpenWrt 系路由器上按需选择通道。命令中的目录须与服务实际数据目录一致。
+在已安装 r6 的 OpenWrt 系路由器上按需选择通道。命令中的目录须与服务实际数据目录一致。
 
 ```sh
 /usr/sbin/adshield -data /etc/adshield -update-policy recognition
@@ -116,8 +118,8 @@ r5 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上�
 - 识别 OpenWrt、iStoreOS、Kwrt、ImmortalWrt、FriendlyWrt 的 21.02、22.03、23.05、24.10、25.12 系列正式版、RC、带版本号的快照及单独的 SNAPSHOT 标识。以唯一活动的 opkg 或 apk-tools 3 数据库为准，核对 libc 包、固件架构、CPU 和 MIPS 字节序。未知系列、架构矛盾或同时发现两套活动包数据库时停止。21.02.7 的虚拟机记录限于 OpenWrt x86_64。详见[测试范围](compatibility.md)及[设备清单](targets.md)。
 - 预检显示可读取的设备型号、端口占用、已发现的代理服务配置及 procd 运行状态。首次安装若本地 5354 或管理端口 8088 冲突会停止，未发现本机 UDP 53 时会提示核对上游。安装器不会停用其他插件。Kwrt 25.12-SNAPSHOT 若使用 opkg 且 libc 与固件均报告 `aarch64_generic`，应选择对应 IPK。通过预检后仍需实测现有代理与 DNS 路径。
 - 要求常规 OpenWrt BusyBox 工具、`jsonfilter`、`ubus`、`sha256sum`、`netstat`、CA 根证书，以及可用的 curl 或支持 HTTPS 和自定义请求头的 wget。默认需要现有 LuCI 框架。没有 LuCI 时，在安装或升级命令的操作名后追加 `--no-luci`，仅使用独立控制台。不会替你刷新软件源、安装整套 Web 服务器或替换其他插件。
-- 为 r5 预留 `/usr` 至少 16 MiB，`/etc` 至少 2 MiB，`/tmp` 至少 8 MiB 加两倍配置目录大小。可用内存至少 48 MiB 加一份配置目录大小。已有安装需再为临时空间和可用内存各预留 6 MiB。实际运行还需为订阅、日志和并发查询留余量。
-- 使用最新 100 条 GitHub Release 记录，按 `v主.次.补丁-r修订` 比较版本号，手动操作包含预发布版本。仅使用当前仓库、对应平台且已上传的精确文件名和 SHA256SUMS。脚本核对 GitHub 的附件摘要和下载清单，另固定 r3、r4 和 r5 清单的 SHA-256。校验失败会在安装前退出。r5 沿用 r4 的 [OpenWrt APK 发布公钥](../packaging/openwrt/adshield-r4.pem)校验签名。IPK 不含独立签名。
+- 为 r6 预留 `/usr` 至少 16 MiB，`/etc` 至少 2 MiB，`/tmp` 至少 8 MiB 加两倍配置目录大小。可用内存至少 48 MiB 加一份配置目录大小。已有安装需再为临时空间和可用内存各预留 6 MiB。实际运行还需为订阅、日志和并发查询留余量。
+- 使用最新 100 条 GitHub Release 记录，按 `v主.次.补丁-r修订` 比较版本号，手动操作包含预发布版本。仅使用当前仓库、对应平台且已上传的精确文件名和 SHA256SUMS。脚本核对 GitHub 的附件摘要和下载清单，另固定 r3、r4、r5 和 r6 清单的 SHA-256。校验失败会在安装前退出。r6 沿用 r4 的 [OpenWrt APK 发布公钥](../packaging/openwrt/adshield-r4.pem)校验签名。IPK 不含独立签名。
 - 通过 curl 下载 Release 原始文件，OpenWrt wget 优先使用 GitHub 附件 API 并在传输失败时重试直链。若被限流，请稍后再试。请勿关闭证书验证。仅恢复经过摘要核对的 r2、r3 历史 APK 时使用旧版未签名包兼容路径，不能借此安装新包。
 
 ### 控制台与回滚
@@ -126,10 +128,10 @@ r5 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上�
 
 跨版本升级前会预先下载并校验旧版包，再停服务、备份配置。旧版本未公开时，请提前准备对应架构旧包和独立可信摘要，否则脚本会在改动服务前停止。`--rollback-package` 指定升级失败时的恢复包，不会主动降级。
 
-下例只适用于已安装 r4 的 x86_64 opkg 设备。先把核验过的 r4 原包放到示例位置，在保存 r5 安装器的目录下执行。其他设备使用对应的旧版本、架构和摘要。
+下例只适用于已安装 r5 的 x86_64 opkg 设备。先把核验过的 r5 原包放到示例位置，在保存 r6 安装器的目录下执行。其他设备使用对应的旧版本、架构和摘要。
 
 ```sh
-sh install.sh update --rollback-package /tmp/adshield_0.1.0-r4_x86_64.ipk 433fec0a5c17037ebc15055239cefb6819688e727a7f3a17466a491042a613b2
+sh install.sh update --rollback-package /tmp/adshield_0.1.0-r5_x86_64.ipk d2ac7b376fe22c38e84f1cfd1577ea9c3fca14838974249bf2d6fbe95c163b3d
 ```
 
 安装、服务检查或 LuCI 部署失败时，会尝试移除新装包或恢复旧版本、配置、服务状态及 LuCI 文件。若恢复不完整，终端会打印临时目录位置。目录内可能有口令哈希、令牌和配置，只能由管理员查看。断电或强制终止会中断回滚，重启还会清空临时目录。升级前仍建议离线备份。卸载已安装的版本可直接运行本地保存的 `sh install.sh uninstall`，无需联网，也不会清空配置。
@@ -140,8 +142,9 @@ sh install.sh update --rollback-package /tmp/adshield_0.1.0-r4_x86_64.ipk 433fec
 
 | 设备环境 | 检查 | 应用包 |
 |---|---|---|
-| 使用 opkg 的兼容系统 | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r5_<架构>.ipk` |
-| 使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r5.apk` |
+| 使用 opkg 的兼容系统 | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r6_<架构>.ipk` |
+| 使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r6.apk` |
+| iStoreOS 手动上传 | [核对架构与上传方式](istore.md) | `istore/adshield-istore-0.1.0-r6-<架构>.run` |
 | 爱快 iKuai | 在另一台 Linux 机器运行 `uname -m` | 仅用 `packages/ikuai/` 下的外部服务 |
 
 同时核对 `grep '^DISTRIB_ARCH=' /etc/openwrt_release` 的结果。`apk --print-arch` 可能只显示处理器类型，不能仅凭 `aarch64` 选包。
@@ -152,6 +155,8 @@ sh install.sh update --rollback-package /tmp/adshield_0.1.0-r4_x86_64.ipk 433fec
 
 表中的相对路径适用于完整安装包 ZIP。单独下载的 APK 在文件名中加了架构，安装时使用实际下载的文件名。相同架构的单独下载文件和 ZIP 内原文件内容完全相同。
 
+以下步骤仅用于 IPK 和 OpenWrt APK。iStoreOS 也可选择上述 `.run` 入口，每个架构使用一个文件，内含对应 IPK 和 APK，由安装器选用其中一个。
+
 在可信机器上核对交付的 SHA-256 清单。把对应的一个包及 `packages/openwrt/manage.sh` 传到路由器的私有临时目录。不要从未经核实的镜像同时取得包与校验值。下例变量必须换成实际包和来自可信清单的完整摘要。
 
 ```sh
@@ -159,8 +164,8 @@ sh install.sh update --rollback-package /tmp/adshield_0.1.0-r4_x86_64.ipk 433fec
 set -eu
 cd /tmp/adshield-install
 echo '8d622b956e87747ecb1ba46fc8f4ace5db61be58a90ac2538359f47131a93276  manage.sh' | sha256sum -c -
-pkg=./adshield_0.1.0-r5_x86_64.ipk
-sum='d2ac7b376fe22c38e84f1cfd1577ea9c3fca14838974249bf2d6fbe95c163b3d'
+pkg=./adshield_0.1.0-r6_x86_64.ipk
+sum='9ed3604f919fdd9463c0c920302ffa9f08e20fb4df80ee55de0ba7cabac38857'
 sh manage.sh install "$pkg" "$sum"
 # 以后升级使用 sh manage.sh upgrade "$pkg" "$sum"
 /etc/init.d/adshield status
@@ -168,7 +173,7 @@ logread -e adshield
 )
 ```
 
-脚本需要设备管理员权限。升级前在 /tmp 生成带随机后缀的私有备份，含密码哈希、扩展令牌和模型密钥材料，应在重启前安全转存。手动安装 r5 APK 使用脚本内置公钥及临时密钥目录，不更改软件源或系统信任库。IPK 使用本机 opkg。
+脚本需要设备管理员权限。升级前在 /tmp 生成带随机后缀的私有备份，含密码哈希、扩展令牌和模型密钥材料，应在重启前安全转存。手动安装 r6 APK 使用脚本内置公钥及临时密钥目录，不更改软件源或系统信任库。IPK 使用本机 opkg。
 
 安装脚本创建无交互登录的专用账号 adshield、0700 数据目录 /etc/adshield 和 procd 服务。首次启动尝试获取逻辑接口 lan 的私有 IPv4。无法获取时仅在 127.0.0.1:8088 监听。正常情况下访问 `http://路由器局域网地址:8088/`。初始 DNS 监听为 127.0.0.1:5354，转发到现有本地 dnsmasq 的 127.0.0.1:53，默认不接管任何客户端。缺少 dnsmasq、证书信任库或系统时间异常时先补齐对应环境；订阅需要 CA 证书及正确时间。
 
@@ -184,7 +189,7 @@ logread -e adshield
 
 ## 构建与验收边界
 
-本次 r5 包由[18 份官方 SDK 的构建流程](sdk.md)生成。21.02.7、22.03.7 和 23.05.6 的 x86_64 虚拟机复用了 24.10.5 SDK 的 IPK。安装、升级和内存测试汇总见[验证摘要](compatibility.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
+本次 r6 的 18 个 OpenWrt 安装包由[18 份官方 SDK 的构建流程](sdk.md)生成。21.02.7、22.03.7 和 23.05.6 的 x86_64 虚拟机复用了 24.10.5 SDK 的 IPK。安装、升级和内存测试汇总见[验证摘要](compatibility.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
 
 项目根目录执行以下命令，需要 Go（版本参见 go.mod）、Python 3.9+、apk-tools 3.x，离线安装验证还需要 OpenWrt opkg 主机工具。Linux 普通用户运行 apk mkpkg 时使用 fakeroot 确保包属主为 root。构建脚本会拒绝错误的架构、权限和元数据。
 

@@ -418,13 +418,63 @@ function modelDialog(group,idx=''){
     field('budget','budget',v?.budget||0,'number',money)+field('currency','currency',v?.currency||'USD','text','required dir="ltr" maxlength="3" pattern="[A-Z]{3}"')+
     field('cost','cost',v?.cost||0,'number',money)+'</div><small>'+t('privacy')+'</small>'))
 }
-function network({sys}){
-  return page()+`<div class="split"><article><form class="stack" id="diagnose">
-    ${multi('servers','servers',servers,'placeholder="IP:port"')}
-    ${errBox}<div>${submit('test')}</div></form>
-    ${probes?table(['dns','latency','success','loss'],(probes.results||[]).map(r=>[esc(r.server),r.ms==null?t('na'):n(r.ms)+' ms',pc(r.success),pc(r.loss)]))+
-      (probes.issues||[]).map(k=>'<p class="notice danger">'+esc(t(k))+'</p>').join(''):''}
-    </article>${health(sys)}</div>`
+const netTag=(key,good=false)=>`<span class="pill ${good?'good':''}">${esc(t(key))}</span>`
+const netText=value=>value?`<bdi>${esc(value)}</bdi>`:t('unconfirmed')
+const netValues=values=>values?.length?values.map(netText).join('<br>'):t('unconfirmed')
+const netTime=value=>value?stamp(value):t('unconfirmed')
+const netMs=v=>Number.isFinite(v)?n(v)+' ms':t('na')
+function familyPanel(title,family,rr){
+  const status=family?.status
+  const statusName={up:'ok',partial:'partialNet',down:'failed',disabled:'notEnabled',unknown:'unconfirmed'}[status]
+  const head=`<div class="between"><h2>${title}</h2>${netTag(statusName||'untested',status==='up')}</div>`
+  if(!family||status==='disabled')return `<article>${head}<p class="muted">${t(family?'notEnabled':'untested')}</p></article>`
+  const verified=family.filter==='verified'
+  return `<article class="stack">${head}${list([
+    ['address',netValues(family.addresses)],['gateway',netText(family.gateway)],['dns',netValues(family.dns)],
+    ['ICMP · '+t('latency'),netMs(family.latencyMs)],['packetLoss',pc(family.loss)],
+    ['DNS · '+t('latency'),netMs(family.dnsMs)],
+    ['filterCheck',rr+' '+netTag(verified?'verified':family.filter==='disabled'?'notEnabled':'unconfirmed',verified)],
+    ['dnsAddrLabel',netText(family.filterVia)],
+    ['bypass',netTag(family.bypass==='possible'?'possible':'unconfirmed')]
+  ])}${family.filterDomain?`<small>${esc(family.filterDomain)}</small>`:''}</article>`
+}
+function routerDialog(r){
+  modal(r?'edit':'addRouter',form('managedRouter',
+    `<input type="hidden" name="routerId" value="${esc(r?.id)}">`+
+    field('name','name',r?.name,'text','required maxlength="64"')+
+    field('host','address',r?.host,'text','required maxlength="254" dir="ltr" placeholder="192.168.1.1 · fd00::1 · router.lan"')+
+    `<small>${t('routerHint')}</small>`))
+}
+function routerPanel(routers){
+  const rows=routers.map(r=>{
+    const test=r.checked?netTag(r.reachable?'reachable':'unreachable',r.reachable)+'<br><small>'+netText(r.endpoint)+' · '+stamp(r.checked)+'</small>':netTag('untested')
+    const actions=btn('testRouter','test','',r.id)+
+      (r.bound?btn(r.locked?'unlockRouter':'lockRouter',r.locked?'unlockRouter':'lockRouter','',r.id):btn('bindRouter','bindRouter','',r.id))+
+      (r.locked?'':mini('editRouter','edit',r.id)+mini('removeRouter','delete',r.id))
+    return [[`<strong>${esc(r.name)}</strong><br>${netText(r.host)}`],
+      r.bound?netText(r.bound)+(r.locked?'<br>'+netTag('locked'): ''):t('untested'),test,
+      netTime(r.filtered),netTime(r.blocked),`<div class="actions">${actions}</div>`]
+  })
+  return `<article class="stack"><div class="between"><h2>${t('routerAccess')}</h2>${btn('newRouter','addRouter','primary','','add')}</div>
+    <small>${t('routerHint')}</small>
+    ${table(['name','boundIP','status','lastFiltered','lastBlocked','actions'],rows)}</article>`
+}
+function equipment(h){
+  const kind=k=>({wired:t('wired'),wifi:'Wi-Fi',mesh:'Mesh',bridge:t('bridge'),ap:'AP · LLDP',switch:t('bridge')+' · LLDP',router:t('router')})[k]||t('unconfirmed')
+  const ifaces=(h.interfaces||[]).map(v=>[netText(v.name),kind(v.kind),v.up==null?t('unconfirmed'):pill(v.up),[netValues(v.addresses)]])
+  const rows=(h.devices||[]).map(v=>[netText(v.ip),netText(v.iface),kind(v.kind),netText(v.source),v.reachable===true?netTag('reachable',true):t('unconfirmed'),netTime(v.seen),netTime(v.filtered),netTime(v.blocked)])
+  return `<div class="split">${box('interface',table(['name','type','status','address'],ifaces))}${box('system',list([['device',netText(h.brand)],['model',netText(h.model)],['CPU',netText(h.arch)],['version',netText(h.firmware)]]))}</div>
+    <article class="stack"><h2>${t('devices')}</h2><small>${t('evidenceHint')}</small>${table(['IP','interface','type','source','status','DNS','lastFiltered','lastBlocked'],rows)}</article>`
+}
+function network({sys,routers=[],hardware={}}){
+  return page()+`<div class="stack"><form class="stack" id="diagnose">
+    <article class="stack"><div class="between"><h2>IPv4 · IPv6 ${probes?.at?' · '+stamp(probes.at):''}</h2>${submit('test')}</div>
+    <small>${t('probeHint')}</small>${errBox}
+    <details><summary>${t('servers')}</summary>${multi('servers','DNS',servers,'placeholder="IP:port"')}</details></article>
+    <div class="grid">${familyPanel('IPv4',probes?.ipv4,'A')}${familyPanel('IPv6',probes?.ipv6,'AAAA')}</div>
+    ${probes?`<article>${table(['dns','latency','success','loss'],(probes.results||[]).map(r=>[esc(r.server),netMs(r.ms),pc(r.success),pc(r.loss)]))}
+    ${(probes.issues||[]).map(k=>'<p class="notice danger">'+esc(t(k))+'</p>').join('')}</article>`:''}</form>
+    ${routerPanel(routers)}${equipment(hardware)}${health(sys)}</div>`
 }
 const categories=['system','dns','block','observe','black','white','subscription','ai','network','error','config','auth']
 // Localized summaries for structured daemon events. Preserve raw log text in exports.
@@ -543,7 +593,10 @@ async function data(){
     case 'black': case 'white': return api('rules',{kind:route,search,offset,limit})
     case 'subscriptions': return api('subscriptions')
     case 'logs': return api('logs',{search,category})
-    case 'network': return {sys:await api('system')}
+    case 'network': {
+      const [sys,inventory]=await Promise.all([api('system'),api('routers',{action:'list'})])
+      return {sys,...inventory}
+    }
     case 'ai': return api('models')
     default: return {}
   }
@@ -731,6 +784,16 @@ async function click(action,id,el){
   switch(action){
     case 'logout': await api('logout');return signout()
     case 'close':return dialog.close()
+    case 'newRouter':return routerDialog()
+    case 'editRouter':case 'removeRouter':case 'testRouter':case 'bindRouter':case 'lockRouter':case 'unlockRouter':{
+      const r=state.routers.find(x=>x.id===id)
+      if(!r)throw Error('conflict')
+      if(action==='editRouter')return routerDialog(r)
+      const op=action.slice(0,-6)
+      const confirm=['unlock','remove','bind'].includes(op)
+      if(confirm&&!confirmAction(op==='remove'?'delete':action,r.name+' · '+r.host))return
+      return mutate('routers',{action:op,id,revision:r.revision,confirm})
+    }
     case 'addClient':return clientDialog('')
     case 'editClient':return clientDialog(id)
     case 'dropClient':
@@ -841,7 +904,21 @@ async function submitted(id,f){
     case 'subscription':return mutate('subscription',{action:'save',id:item?.id||'',name:f.name,url:f.url,enabled:!!f.enabled})
     case 'model':
       return mutate('model',{...modelPayload({...f,id:item?.id||'',paid:!!f.paid,enabled:!!f.enabled,budget:+f.budget,cost:+f.cost}),key:f.key})
-    case 'diagnose':servers=f.servers;probes=await api('diagnose',{servers:lines(servers)});return refresh()
+    case 'managedRouter':{
+      const r=state.routers.find(x=>x.id===f.routerId)
+      if(f.routerId&&!r)throw Error('conflict')
+      if(r?.bound&&f.host.trim()!==r.host&&!confirmAction('edit',t('routerHint')))return
+      return mutate('routers',{action:r?'edit':'add',id:r?.id,revision:r?.revision,name:f.name,host:f.host})
+    }
+    case 'diagnose':{
+      const owner=auth
+      servers=f.servers
+      const result=await api('diagnose',{servers:lines(servers)})
+      if(auth!==owner)return
+      probes={...result,at:Date.now()/1000}
+      if(route==='network')return refresh()
+      return
+    }
     case 'settings':
       if(['web','dnsAddr','upstream','mode','trial'].some(k=>state.sys[k]!==f[k])&&
          !confirmAction('save',t('networkConfirm')+'\n'+connectionDetails(f)))return
