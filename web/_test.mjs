@@ -16,7 +16,7 @@ const context=vm.createContext({
     querySelector:(key)=>elements[key]||null, documentElement:{},
     body:{classList:{toggle(){}}}, addEventListener(){}
   },
-  window:{addEventListener(){}}, setInterval(){}, assert, clearTimeout, AbortSignal,
+  window:{addEventListener(){}}, setInterval(){}, assert, setTimeout, clearTimeout, AbortController, AbortSignal,
   navigator:{languages:['zh-TW']}, location:{hash:''},
 })
 for(const id of ['#brand','#tools','nav','#main','dialog']) elements[id]={}
@@ -70,7 +70,7 @@ test('API requests use explicit POST with current anti-CSRF token',async()=>{
     assert.equal(args.method,'POST')
     assert.equal(args.headers['X-CSRF'],'test')
     assert.equal(args.credentials,'same-origin')
-    return {ok:true,json:()=>({})}
+    return Response.json({})
   }
   await run("api('stats')")
 })
@@ -110,7 +110,7 @@ test('Whitelisted domains, model metadata, log output and account labels cannot 
   `)
 })
 test('Expired credentials clear the session on HTTP 401 and disable protected navigation',async()=>{
-  context.fetch=async()=>({ok:false,status:401,json:()=>({error:'unauthorized'})})
+  context.fetch=async()=>Response.json({error:'unauthorized'},{status:401})
   await assert.rejects(run("auth={csrf:'test'};api('stats')"),/unauthorized/)
   assert.equal(run('auth'),null)
   assert.equal(elements.nav.hidden,true)
@@ -126,4 +126,44 @@ test('Password and bulk rules reject invalid input and saved model keys remain m
   await assert.rejects(run("submitted('password',{password:'different',confirm:'confirmation'})"),/match/)
   await assert.rejects(run("submitted('rule',{domains:' '})"),/invalid/)
   run(`assert.equal(modelPayload({key:'masked secret'}).key,'')`)
+})
+
+test('Transient read errors recover without replaying mutations or masking HTTP errors',async()=>{
+  const previous=context.fetch
+  let calls=0
+  try{
+    for(const op of ['dashboard','logs','subscriptions']){
+      calls=0
+      context.fetch=async()=>{if(!calls++)throw new TypeError('reset');return Response.json({n:15})}
+      assert.equal((await run("api('"+op+"')")).n,15)
+      assert.equal(calls,2)
+    }
+    calls=0
+    context.fetch=async()=>{calls++;throw new TypeError('reset')}
+    for(const expr of ["api('login')","api('rule')","api('routers',{action:'remove'})","api('clientRules',{action:'edit'})","api('password')"]){
+      await assert.rejects(run(expr),/offline/)
+    }
+    assert.equal(calls,5)
+    calls=0
+    context.fetch=async()=>{calls++;return new Response('gateway',{status:502})}
+    await assert.rejects(run("api('models')"),e=>e.message==='badResponse'&&e.status===502)
+    assert.equal(calls,2)
+    const timer=context.setTimeout
+    calls=0
+    try{
+      context.setTimeout=fn=>timer(fn,1)
+      context.fetch=async(_,init)=>{
+        calls++
+        return new Promise((resolve,reject)=>init.signal.addEventListener('abort',()=>reject(Error('aborted'))))
+      }
+      await assert.rejects(run("api('dashboard')"),/timeout/)
+      assert.equal(calls,2)
+      await assert.rejects(run("api('settings')"),/timeout/)
+      assert.equal(calls,3)
+    }finally{context.setTimeout=timer}
+    context.fetch=async()=>Response.json({error:'forbidden'},{status:403})
+    await assert.rejects(run("api('system')"),/forbidden/)
+    context.fetch=async()=>new Response('broken',{headers:{'Content-Type':'application/json'}})
+    await assert.rejects(run("api('rule')"),/badResponse/)
+  }finally{context.fetch=previous}
 })

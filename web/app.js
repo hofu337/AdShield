@@ -156,25 +156,46 @@ function toast(value,bad=false){
   messageTimer=setTimeout(()=>box.hidden=true,4000)
 }
 function error(e) {
-  const message=t(['unauthorized','invalid','forbidden','limited','failed','conflict','offline','match'].includes(e.message)?e.message:'failed')
+  const message=t(['timeout','badResponse','unauthorized','invalid','forbidden','limited','failed','conflict','offline','match'].includes(e.message)?e.message:'failed')+(e.status?' (HTTP '+e.status+')':'')
   const area=dialog.open?$('#err',dialog):$('#err',main)
   if(area){area.hidden=false;area.textContent=message}
   else toast(message,true)
 }
+// Never replay a mutation, login or a request after the user has signed out.
+const reads=new Set(['session','dashboard','system','stats','trend','browser','rules','subscriptions','models','logs'])
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function api(op, args={}){
   const current=auth
-  let res,json
-  try {
-    res=await fetch('/api/'+op,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
-      headers:{'Content-Type':'application/json',...(auth?{'X-CSRF':auth.csrf}:{})},
-      body:JSON.stringify(args),signal:AbortSignal.timeout?.(65000)})
-    json=await res.json()
-  }catch{throw Error('offline')}
-  if(!res.ok){
-    if(current && current===auth && res.status===401) login()
-    throw Error(json.error||'failed')
+  const read=reads.has(op)||(['routers','clientRules'].includes(op)&&args.action==='list')
+  const body=JSON.stringify(args)
+  for(let attempt=0; ; attempt++){
+    if(current!==auth)throw Error('unauthorized')
+    let res,json
+    const controller=typeof AbortController==='function'?new AbortController():null
+    const deadline=controller&&setTimeout(()=>controller.abort(),read?12000:65000)
+    try{
+      res=await fetch('/api/'+op,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json',...(current?{'X-CSRF':current.csrf}:{})},
+        body,signal:controller?.signal})
+      if(res.status===401&&current&&current===auth)login()
+      if(!res.headers.get('content-type')?.toLowerCase().startsWith('application/json'))throw Error('badResponse')
+      json=await res.json()
+      if(!json||typeof json!=='object'||Array.isArray(json))throw Error('badResponse')
+    }catch(err){
+      const code=controller?.signal.aborted?'timeout':res?'badResponse':'offline'
+      if(read&&!attempt&&(!res||res.ok||[502,503,504].includes(res.status))){
+        await delay(300)
+        continue
+      }
+      throw Object.assign(Error(code),{status:res&&!res.ok?res.status:0})
+    }finally{clearTimeout(deadline)}
+    if(res.ok)return json
+    if(read&&!attempt&&[502,503,504].includes(res.status)){
+      await delay(300)
+      continue
+    }
+    throw Object.assign(Error(json.error||'failed'),{status:res.status})
   }
-  return json
 }
 
 function btn(action,label=action,cls='',id='',pic=''){
@@ -583,7 +604,7 @@ async function data(){
   switch(route){
     case 'home': case 'trend': case 'observe': {
       const filter=route==='trend'?{period,region,device}:{period:'live',region:'all',device:''}
-      const [sys,stats,history]=await Promise.all([api('system'),api('stats'),api('trend',filter)])
+      const {sys,stats,history}=await api('dashboard',filter)
       return {sys,stats,points:history.points||[]}
     }
     case 'settings':{
@@ -662,8 +683,16 @@ async function refresh(silent=false){
     chart()
   }catch(e){
     if(mine!==ticket)return
-    if(!state.sys||!['settings','network'].includes(route))main.innerHTML=page()+errBox
+    if(!Object.keys(state).length)main.innerHTML=page()+errBox
+    // Keep the last successful view, including unsaved input. Flag stale data
+    // until a successful refresh replaces the whole view.
+    if(!dialog.open && !$('#err',main))main.insertAdjacentHTML('afterbegin',errBox)
     error(e)
+    if(!dialog.open && Object.keys(state).length){
+      const box=$('#err',main)
+      box.textContent+=' · '+t('stale')
+      main.prepend(box)
+    }
   }finally{if(mine===ticket)schedule()}
 }
 function navigate(){
@@ -946,8 +975,15 @@ document.addEventListener('submit',e=>{
   perform($('button[type=submit]',form),()=>submitted(form.id,Object.fromEntries(new FormData(form))))
 })
 async function boot(){
-  await locale(browserLanguage())
+  const preferred=browserLanguage()
+  try{await locale(preferred)}catch{
+    await delay(300)
+    await locale(preferred)
+  }
   try{auth=await api('session');navigate()}catch(e){login();if(e.message!=='unauthorized')error(e)}
 }
-boot().catch(()=>{main.textContent='AdShield · '+location.origin+' · ⚠'})
+boot().catch(()=>{
+  main.innerHTML='<article><h1>AdShield</h1><p role="alert">界面资源加载失败 · Interface unavailable</p><button type="button">重新加载 · Reload</button></article>'
+  $('button',main).onclick=()=>location.reload()
+})
 

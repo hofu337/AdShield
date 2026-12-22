@@ -225,3 +225,30 @@ func TestBindAndRemotePolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardAndResponseErrors(t *testing.T) {
+	a := fixture(t)
+	id, csrf := login(t, a, "password")
+	query := object{"period": "24h", "region": "all"}
+	expect(t, post(a, "dashboard", query, "", ""), 401)
+	expect(t, post(a, "dashboard", query, id, ""), 403)
+	expect(t, post(a, "dashboard", object{"period": "invalid"}, id, csrf), 400)
+	combined := expect(t, post(a, "dashboard", query, id, csrf), 200)
+	for _, pair := range [][2]string{{"stats", "stats"}, {"history", "trend"}} {
+		other := expect(t, post(a, pair[1], query, id, csrf), 200)
+		if !bytes.Equal(enc(combined[pair[0]]), enc(other)) {
+			t.Fatalf("different %s", pair[0])
+		}
+	}
+	if combined["sys"].(map[string]any)["version"] != version {
+		t.Fatal("wrong system version")
+	}
+	if expect(t, post(a, "clientRules", object{"action": "list"}, id, csrf), 200) == nil {
+		t.Fatal("null client rules")
+	}
+	w := httptest.NewRecorder()
+	send(w, 200, object{"unsupported": make(chan int)})
+	if expect(t, w, 500)["error"] != "failed" {
+		t.Fatal("serialization failure reported as successful")
+	}
+}

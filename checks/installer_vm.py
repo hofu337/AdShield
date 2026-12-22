@@ -45,7 +45,7 @@ case "$url" in
         id=${url##*/}
         case "$id" in ''|*[!0-9]*) exit 90 ;; esac
         src=$(jsonfilter -i /tmp/releases.json -e "@[0].assets[@.id=$id].name") ;;
-    https://github.com/hofu337/AdShield/releases/download/v0.1.0-r6/*)
+    https://github.com/hofu337/AdShield/releases/download/v0.1.0-r7/*)
         src=${url##*/} ;;
     http://127.0.0.1:*|http://127.0.0.1/*) exec /usr/bin/wget -q -O "$out" "$url" ;;
     *) echo "Unexpected URL $url" >&2; exit 88 ;;
@@ -213,7 +213,7 @@ if test "$#" = 6; then
     echo "$digest  $old" | sha256sum -c -
     if test "$manager" = apk; then
         case "$6" in
-            0.1.0-r4|0.1.0-r5)
+            0.1.0-r4|0.1.0-r5|0.1.0-r6)
                 mkdir /tmp/r4keys
                 mv /tmp/adshield-r4.pem /tmp/r4keys/
                 apk --no-network --keys-dir /tmp/r4keys add "./$old" ;;
@@ -242,12 +242,12 @@ else
     echo 'PASS rolled back failed fresh install'
     run
 fi
-version 0.1.0-r6
+version 0.1.0-r7
 if test "$fetch" = wget; then
     id=$(jsonfilter -i /tmp/releases.json -e "@[0].assets[@.name='$pkg'].id")
     grep -Fxq "https://api.github.com/repos/hofu337/AdShield/releases/assets/$id" fetched
 else
-    grep -Fxq "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r6/$pkg" fetched
+    grep -Fxq "https://github.com/hofu337/AdShield/releases/download/v0.1.0-r7/$pkg" fetched
 fi
 service_ok
 luci_ok
@@ -255,7 +255,7 @@ unmodified
 digest_state
 echo 'PASS install, service, DNS and console'
 run update
-version 0.1.0-r6
+version 0.1.0-r7
 service_ok
 luci_ok
 sha256sum -c state.sha
@@ -308,14 +308,14 @@ def payload(archive, args):
     root = args.release
     suffix = '.apk' if args.version == 'SNAPSHOT' or args.version.startswith('25.') else '.ipk'
     arch = ROUTER_ARCH[args.arch]
-    name = f'adshield-{arch}-0.1.0-r6.apk' if suffix == '.apk' else f'adshield_0.1.0-r6_{arch}.ipk'
+    name = f'adshield-{arch}-0.1.0-r7.apk' if suffix == '.apk' else f'adshield_0.1.0-r7_{arch}.ipk'
     current = root/name
     verify(current, root, root/'SHA256SUMS')
     if sha(root/'SHA256SUMS') != sha(HERE.parent/'SHA256SUMS'):
-        raise ValueError('Release checksums differ from committed r6 file')
+        raise ValueError('Release checksums differ from committed r7 file')
     metadata = json.loads(args.api.read_text())
-    if len(metadata) != 1 or metadata[0]['tag_name'] != 'v0.1.0-r6':
-        raise ValueError('Expected an r6-only release API fixture')
+    if len(metadata) != 1 or metadata[0]['tag_name'] != 'v0.1.0-r7':
+        raise ValueError('Expected an r7-only release API fixture')
     for item in (root/'SHA256SUMS', current):
         assets = [a for a in metadata[0]['assets'] if a['name'] == item.name]
         if len(assets) != 1 or assets[0]['digest'] != 'sha256:' + sha(item):
@@ -336,10 +336,10 @@ def payload(archive, args):
             tar.add(probe, arcname='dns-probe', recursive=False)
         if args.upgrade_from:
             old = package(args.upgrade_from, args.version, args.arch, False)
-            old_version = re.search(r'0[.]1[.]0-r[2345](?=[_.])', old.name)
+            old_version = re.search(r'0[.]1[.]0-r[23456](?=[_.])', old.name)
             if not old_version:
-                raise ValueError('Upgrade fixture must be r2, r3, r4 or r5')
-            if old_version[0] in ('0.1.0-r4', '0.1.0-r5') and suffix == '.apk':
+                raise ValueError('Upgrade fixture must be r2, r3, r4, r5 or r6')
+            if old_version[0] in ('0.1.0-r4', '0.1.0-r5', '0.1.0-r6') and suffix == '.apk':
                 tar.add(HERE.parent/'packaging/openwrt/adshield-r4.pem', arcname='adshield-r4.pem', recursive=False)
             tar.add(old, arcname=old.name, recursive=False)
             argv.extend((old.name, sha(old), old_version[0]))
@@ -358,10 +358,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('version', choices=['SNAPSHOT', '21.02.7', '22.03.7', '23.05.6', '24.10.5', '25.12.0'])
     parser.add_argument('arch', choices=ROUTER_ARCH)
-    parser.add_argument('release', type=Path, help='Flat r6 assets directory including SHA256SUMS')
-    parser.add_argument('api', type=Path, help='GitHub releases?per_page=100 JSON, filtered to r6 only')
+    parser.add_argument('release', type=Path, help='Flat r7 assets directory including SHA256SUMS')
+    parser.add_argument('api', type=Path, help='GitHub releases?per_page=100 JSON, filtered to r7 only')
     parser.add_argument('--fetch', choices=['curl', 'wget'], default='wget')
-    parser.add_argument('--upgrade-from', type=Path, help='r2, r3, r4 or r5 packages directory and SHA256SUMS')
+    parser.add_argument('--upgrade-from', type=Path, help='r2, r3, r4, r5 or r6 packages directory and SHA256SUMS')
     parser.add_argument('--no-luci', action='store_true', help='Exercise a headless OpenWrt snapshot')
     args = parser.parse_args()
     if args.version in ('21.02.7', '22.03.7', '23.05.6') and args.arch != 'amd64':

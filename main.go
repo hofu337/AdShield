@@ -64,8 +64,14 @@ func (a *app) limited(ip string) bool {
 }
 func send(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	// Encode before committing a success status, even for a failed metric.
+	payload, err := json.Marshal(v)
+	if err != nil {
+		status = http.StatusInternalServerError
+		payload = []byte(`{"error":"failed"}`)
+	}
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(append(payload, '\n'))
 }
 func fail(w http.ResponseWriter, status int, s string) { send(w, status, object{"error": s}) }
 func (a *app) authenticate(w http.ResponseWriter, r *http.Request, ip, op string, b []byte) bool {
@@ -277,6 +283,18 @@ func (a *app) handler() http.Handler {
 }
 func (a *app) action(op string, b []byte) (any, error) {
 	switch op {
+	case "dashboard":
+		// One authenticated round trip for each refresh. Keep individual APIs for
+		// older clients and use the same filters and validation as the trend view.
+		history, err := a.e.Action("trend", b)
+		if err != nil {
+			return nil, err
+		}
+		stats, err := a.e.Action("stats", nil)
+		if err != nil {
+			return nil, err
+		}
+		return object{"sys": a.system(), "stats": stats, "history": history}, nil
 	case "system":
 		return a.system(), nil
 	case "settings", "restore", "rollback":

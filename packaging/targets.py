@@ -290,26 +290,30 @@ def render(directory):
     }
 
     doc = ['# AdShield 设备目标与验证状态', '', *intro]
-    readme = intro.copy()
+    readme = ['| 设备类别 | 目标型号数量 | 安装包下载入口 |', '|---|---:|---|']
+    packages = {'openwrt': ('istore', 'IPK、APK 与 iStore'),
+                'x86': ('pkg-x86_64', 'x86_64 安装包'),
+                'ikuai': ('external', '独立 Linux 旁路服务')}
+    for section, title in SECTIONS.items():
+        anchor, label = packages[section]
+        readme.append(f'| [{title.split(" ", 1)[1]}](docs/targets.md#{section}) | {len(models[section])} | '
+                      f'[{label}](docs/targets.md#{anchor}) |')
+    readme.append(f'| **合计** | **{len(all_names)}** | [全部下载]({DOWNLOAD}/latest) |')
     start = 1
     for section, title in SECTIONS.items():
-        for out in (doc, readme):
-            out.extend(['', f'<a name="{section}"></a>', '', '## ' + title, '', *instructions[section]])
+        doc.extend(['', f'<a name="{section}"></a>', '', '## ' + title, '', *instructions[section]])
         for group, records in tables[section].items():
             end = start + len(records) - 1
             heading = f'{start:02}–{end:02}　{group} · {len(records)} 个型号'
             head = '| 序号 | 完整品牌与型号 | CPU 与架构 | 固件版本 | 下载入口 | 审核 |'
             rule = '|---:|---|---|---|---|---|'
-            readme.extend(['', f'<details><summary>{heading}</summary>', '', head, rule])
             doc.extend(['', '### ' + heading, ''])
             if section == 'openwrt':
                 head += ' OpenWrt Profile ID |'
                 rule += '---|'
             doc.extend([head, rule])
             for summary, profile in records:
-                readme.append(summary)
                 doc.append(summary + (f' {profile} |' if section == 'openwrt' else ''))
-            readme.extend(['', '</details>'])
             start = end + 1
 
     unique_profiles = len({(e['board'], key) for e in entries for key in e.get('keys', [])})
@@ -340,7 +344,7 @@ def render(directory):
                 'x86 和 ikuai 每行记录品牌、类型、官方链接、型号列表。'
                 'verified 与 incompatible 按完整名称关联实机证据链接。缺少证据时保持待验证。'
                 '下载地址取自 [SHA256SUMS](../SHA256SUMS)，生成器检查文件名，下载后仍须验证内容。'])
-    return '\n'.join(doc) + '\n', re.sub(r'\(([a-z]+\.md)', r'(docs/\1', '\n'.join(readme)) + '\n'
+    return '\n'.join(doc) + '\n', '\n'.join(readme) + '\n'
 
 
 if __name__ == '__main__':

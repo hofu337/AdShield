@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0-r6"
+const version = "0.1.0-r7"
 
 type object = map[string]any
 type settings struct {

@@ -70,13 +70,13 @@ cp packaging/openwrt/manage.sh dist/openwrt/
 
 `--test-install` 在临时根中执行安装、字节和执行权限比对、卸载及配置保留验证。离线测试禁用目标脚本，另需隔离虚拟机或实机验证 procd、DNS 与回滚。驱动在主机上验证安装钩子及包内属主。
 
-## r6 发布校验
+## r7 发布校验
 
 生成发布附件时，[istore.py](../packaging/istore.py) 读取 `MAKESELF_ARCHIVE` 指向的 Makeself 2.5.0 官方源码归档并校验摘要。每个 `.run` 包含同一架构的已核验 IPK 和 APK、安装入口及许可材料。安装包 ZIP 的 `istore/` 目录收录相同的九份文件，`packages/` 目录保留 SDK 构建结果。上方复验命令检查包内容，实际上传测试见 [iStore 说明](istore.md#复验上传流程)。
 
-1. r6 沿用 [adshield-r4.pem](../packaging/openwrt/adshield-r4.pem) 公钥。正式 APK 构建需要授权的签名环境。构建工具从 `APK_SIGN_KEY` 读取签名文件位置，未设置时只生成未签名开发包。请勿把私钥或签名环境配置提交到仓库。IPK 使用 SHA-256 校验。
+1. r7 沿用 [adshield-r4.pem](../packaging/openwrt/adshield-r4.pem) 公钥。正式 APK 构建需要授权的签名环境。构建工具从 `APK_SIGN_KEY` 读取签名文件位置，未设置时只生成未签名开发包。请勿把私钥或签名环境配置提交到仓库。IPK 使用 SHA-256 校验。
 2. [assets.py](../packaging/assets.py) 对照公钥检查安装器及 `manage.sh`，用临时信任目录逐个验签，拒绝未签名或不匹配的 APK。它生成 9 个 IPK、9 个 APK、9 个 iStore `.run`、2 个 Linux 旁路归档、管理脚本、安装包 ZIP、扩展 ZIP 和外层清单，共 33 个附件。构建过程不上传附件，也不会向系统信任库添加公钥。
-3. `dist-release/SHA256SUMS` 仅覆盖安装包 ZIP 的 `packages/` 目录，`dist-assets/SHA256SUMS` 对应 GitHub 发布文件。复核官方 r6 附件时用 `cmp SHA256SUMS dist-assets/SHA256SUMS` 核对外层清单。发布新的修订前需要更新该版本清单及安装器内固定的清单摘要，再核对[安装文档](install.md)的脚本摘要。保留旧版清单校验与恢复路径。
+3. `dist-release/SHA256SUMS` 仅覆盖安装包 ZIP 的 `packages/` 目录，`dist-assets/SHA256SUMS` 对应 GitHub 发布文件。复核官方 r7 附件时用 `cmp SHA256SUMS dist-assets/SHA256SUMS` 核对外层清单。发布新的修订前需要更新该版本清单及安装器内固定的清单摘要，再核对[安装文档](install.md)的脚本摘要。保留旧版清单校验与恢复路径。
 4. [签名策略](install.md#签名策略更新与回退)与 APK 分别校验。策略只传送识别标签或 AI 批量限制。授权维护者在对应通道增加修订号后，用 [sign_policy.py](../packaging/sign_policy.py) 对该通道重新签名。只接受源码目录外、仅文件所有人可访问的签名文件。运行 `go test -count=1 -run '^TestPolicyChannels$' .` 验证两个通道和回退行为。自建发行版若更换公钥，需要同时处理安装脚本、编译时嵌入的公钥、策略签名和旧版回滚信任。
 
 ## 完整 Linux SDK 的另一种入口

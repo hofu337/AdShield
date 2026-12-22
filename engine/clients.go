@@ -67,7 +67,11 @@ func validClients(m map[string]clientRules) bool {
 
 func (e *Engine) editClient(r request, data json.RawMessage) (any, error) {
 	if r.Action == "list" {
-		return e.live.Load().Clients, nil
+		clients := e.live.Load().Clients
+		if clients == nil {
+			return map[string]clientRules{}, nil
+		}
+		return clients, nil
 	}
 	ip := clientAddr(r.Device)
 	if ip == "" {

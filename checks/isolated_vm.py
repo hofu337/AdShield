@@ -91,7 +91,7 @@ def exercise(proc, args, pkg, old, binary_hash):
     else:
         check(f'sh manage.sh install ./{pkg.name} {sha(pkg)}')
     query = 'apk --no-network list --installed adshield' if pkg.suffix == '.apk' else 'opkg status adshield'
-    check(query + ' | grep -F 0.1.0-r6')
+    check(query + ' | grep -F 0.1.0-r7')
     check('sleep 6; /etc/init.d/adshield enabled && /etc/init.d/adshield status && adshield -version')
     check('id adshield && grep -E "^(Uid|VmRSS|VmHWM)" /proc/$(pidof adshield)/status && sha256sum -c net.sha')
     check('wget -qO /tmp/landing http://127.0.0.1:8088/ && grep -qi html /tmp/landing')

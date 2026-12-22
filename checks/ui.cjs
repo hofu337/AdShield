@@ -50,6 +50,21 @@ async function test(){
   q('input[name=password]').value='password'
   q('#login [type=submit]').click()
   await until(()=>q('nav a')&&q('canvas'))
+  const originalFetch=w.fetch, chart=q('canvas')
+  let drops=0
+  w.fetch=async(path,init)=>{
+   if(path==='/api/dashboard'){drops++;throw new TypeError('disconnected')}
+   return originalFetch(path,init)
+  }
+  q('main [data-action=refresh]').click()
+  await until(()=>q('main #err:not([hidden])'))
+  assert.equal(q('canvas'),chart)
+  assert.match(q('main #err').textContent,/上次成功读取/)
+  assert.equal(drops,2)
+  w.fetch=originalFetch
+  q('main [data-action=refresh]').click()
+  await until(()=>q('canvas')!==chart&&q('canvas')&&!q('main #err:not([hidden])'))
+  console.log('PASS dashboard disconnect, stale data indicator and live refresh recovery')
   const routes=Array.from(d.querySelectorAll('nav a'),x=>x.hash.slice(1))
   assert.deepEqual(routes,['home','trend','observe','black','white','subscriptions','ai','network','logs'])
   for(const route of [...routes,'settings','password']){
