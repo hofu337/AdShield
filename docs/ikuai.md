@@ -69,7 +69,7 @@ journalctl -u adshield.service
 
 旁路部署不使用 OpenWrt 的升级脚本、计划任务和数据目录。[验证范围](compatibility.md)按版本区分。
 
-- **r6** 在隔离虚拟机中验证了 x86_64 和 ARM64 的独立 Linux 旁路程序。尚未验证 r6 的 systemd 安装、从 r5 升级或卸载流程。
+- **r6** 在隔离虚拟机中验证了 x86_64 和 ARM64 的独立 Linux 旁路程序。Debian 12 ARM64 隔离虚拟机还验证了 systemd 新装、从 r5 升级、状态与旧程序备份、服务启动、TCP/UDP 53 监听、管理页访问和保留配置卸载。
 - **r5 历史记录** 在 Debian 12 x86_64 虚拟机通过了 systemd 新装、从 r4 升级、状态备份和卸载保留配置检查。
 
-爱快实机、生产局域网和 ARM64 systemd 部署仍待验证。
+爱快实机、生产局域网和 r6 的 x86_64 systemd 部署仍待验证。

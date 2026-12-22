@@ -80,4 +80,11 @@ SUMS="$PWD/checks/derivative-SHA256SUMS"
 
 ## 旁路主机复验
 
-使用 [Debian 12 官方云镜像目录](https://cloud.debian.org/images/cloud/bookworm/latest/)的 `debian-12-nocloud-amd64.qcow2` 与同目录 SHA512SUMS 核验后运行。该目录会滚动更新。本轮镜像 SHA-256 为 `934d510c31e11f8ddada976bf1b2c7c43f9d91df370542005900485d806b6e7b`。仅用于无外网的 QEMU systemd 安装测试，未包含在交付包中。
+r5 使用 [Debian 12 官方云镜像目录](https://cloud.debian.org/images/cloud/bookworm/latest/)的 `debian-12-nocloud-amd64.qcow2` 与同目录 SHA512SUMS 核验后运行。该目录会滚动更新。r5 所用镜像 SHA-256 为 `934d510c31e11f8ddada976bf1b2c7c43f9d91df370542005900485d806b6e7b`。仅用于无外网的 QEMU systemd 安装测试，未包含在交付包中。
+
+r6 旁路服务的隔离部署测试使用以下 Debian 官方镜像。均核对对应的 SHA512SUMS，测试时仅写入虚拟临时层。测试范围见[兼容性报告](compatibility.md)。
+
+| 镜像目录 | 文件 | SHA-256 |
+|---|---|---|
+| [Debian 12](https://cloud.debian.org/images/cloud/bookworm/latest/) | debian-12-nocloud-arm64.qcow2 | `6282dfac75b4bc80d3946de85e4fdcb401a26d620040a92feec5deab05507b95` |
+| [Debian 13](https://cloud.debian.org/images/cloud/trixie/latest/) | debian-13-nocloud-amd64.qcow2 | `f0f0feb398f6af34a3e14396a4a81b89c3a2de2561ad3cb7df01d824529efe5f` |
