@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0-r7"
+const version = "0.1.0-r8"
 
 type object = map[string]any
 type settings struct {
@@ -47,6 +47,8 @@ type snapshot struct {
 	Policy   json.RawMessage
 }
 type app struct {
+	lanBind, lanClient string
+
 	dir          string
 	e            *engine.Engine
 	started      time.Time
@@ -233,6 +235,10 @@ func (a *app) configure(op string, b []byte) error {
 		}
 	}
 	s := next.Settings
+	if a.lanBind != "" && (s.DNS != a.actual.DNS || s.Upstream != a.actual.Upstream ||
+		s.Trial != "" && s.Trial != a.lanClient || s.Web == a.lanBind) {
+		return conflict
+	}
 	if next.Version != 1 || !s.valid() || !next.Filters.valid() || s.Upstream == a.actual.DNS || s.Upstream == a.actual.Web {
 		return bad
 	}

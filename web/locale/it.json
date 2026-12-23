@@ -202,5 +202,9 @@
   "router": "Router",
   "routerHint": "IP associato localmente. Ripetere se cambia. Sono verificate solo le porte TCP 443 o 80.",
   "probeHint": "Test manuale del gateway e DNS. A e AAAA sono tipi di record. La destinazione indica il trasporto.",
-  "evidenceHint": "Vicini e LLDP sono indicativi. Gli orari riflettono le richieste DNS dall’avvio e non garantiscono la copertura completa."
+  "evidenceHint": "Vicini e LLDP sono indicativi. Gli orari riflettono le richieste DNS dall’avvio e non garantiscono la copertura completa.",
+  "clientDNS": "DNS client ricevuto",
+  "localDNS": "Solo DNS locale",
+  "waitingDNS": "In attesa di DNS client",
+  "clientDNSHint": "Richieste filtrate negli ultimi 5 minuti. Le richieste locali non identificano i dispositivi."
 }

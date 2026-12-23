@@ -202,5 +202,9 @@
   "router": "Router",
   "routerHint": "La IP se vincula localmente. Repita al cambiar la dirección. Solo se comprueba TCP 443 u 80.",
   "probeHint": "Pruebe la puerta de enlace y el DNS. A y AAAA son tipos de registro. El destino indica el transporte.",
-  "evidenceHint": "Los vecinos y LLDP son orientativos. Las horas indican consultas DNS desde el inicio y no garantizan protección total."
+  "evidenceHint": "Los vecinos y LLDP son orientativos. Las horas indican consultas DNS desde el inicio y no garantizan protección total.",
+  "clientDNS": "DNS de cliente recibido",
+  "localDNS": "Solo DNS local",
+  "waitingDNS": "Esperando DNS de clientes",
+  "clientDNSHint": "Consultas filtradas en los últimos 5 minutos. Las consultas locales no identifican dispositivos."
 }

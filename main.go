@@ -383,7 +383,7 @@ func (a *app) listen() (net.Listener, error) {
 	return netutil.LimitListener(l, 32), nil
 }
 func run() (int, error) {
-	var dir, cert, key, module string
+	var dir, cert, key, module, lanBind, lanClient string
 	var undoPolicy bool
 	var s settings
 	var service, ver bool
@@ -398,6 +398,8 @@ func run() (int, error) {
 	flag.BoolVar(&ver, "version", false, "print version")
 	flag.StringVar(&module, "update-policy", "", "update signed recognition or ai data only")
 	flag.BoolVar(&undoPolicy, "rollback-policy", false, "restore the previous signed policy")
+	flag.StringVar(&lanBind, "lan-bind", "", "optional private IPv4 DNS endpoint for a selected LAN client")
+	flag.StringVar(&lanClient, "lan-client", "", "only accept this IPv4 on the additional listener")
 	flag.Parse()
 	if module != "" || undoPolicy {
 		if err := changePolicy(dir, module, undoPolicy); err != nil {
@@ -465,6 +467,14 @@ func run() (int, error) {
 			return 1, err
 		}
 		a.e.Log("error", "listener unavailable, restored previous settings")
+	}
+	if lanBind != "" && lanClient != "" {
+		if a.actual.DNS != "127.0.0.1:5354" || a.actual.Upstream != "127.0.0.1:53" ||
+			a.actual.Trial != "" && a.actual.Trial != lanClient || a.e.StartClient(lanBind, lanClient) != nil {
+			a.e.Log("error", "LAN client listener unavailable")
+		} else {
+			a.lanBind, a.lanClient = lanBind, lanClient
+		}
 	}
 	a.e.SetAdvisor(a.advise)
 	a.e.Log("system", "AdShield "+version+" started")

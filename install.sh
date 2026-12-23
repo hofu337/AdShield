@@ -316,6 +316,9 @@ fetch_package() {
     if [ "$ver" = 0.1.0-r7 ]; then
         verify_sha "$WORK/sums" 2f0d95c72ed787bf4c7fdf350ca958d65bc9f991ec7a0310e95a86abccbce4af
     fi
+    if [ "$ver" = 0.1.0-r8 ]; then
+        verify_sha "$WORK/sums" c321bab81949a5386d1b50a24c12bf7eb13bc4d170dc1dc346a664075e310fd0
+    fi
     verify_sha "$WORK/sums" "${mh#sha256:}"
     sum=$(awk -v name="$pkg" 'NF==2 && $2==name {count++;v=$1} END{if(count==1) print v}' "$WORK/sums")
     [ -n "$sum" ] && [ "sha256:$sum" = "$ph" ] || die '安装包摘要缺失、重复或与 GitHub 记录不一致。'
@@ -549,7 +552,7 @@ package_del() {
 service_pid() {
     local pid
     pid=$(ubus call service list '{"name":"adshield"}' 2>/dev/null |
-        jsonfilter -q -e '@.adshield.instances.*.pid' 2>/dev/null) || return 1
+        jsonfilter -q -e '@.adshield.instances.instance1.pid' 2>/dev/null) || return 1
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
     [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$BIN" ] || return 1
     printf '%s\n' "$pid"
@@ -759,11 +762,14 @@ apply() {
     addr=$(jsonfilter -i "$DATA/admin.json" -e '@.Settings.web') || die '未读到控制台地址。'
     dns=$(jsonfilter -i "$DATA/admin.json" -e '@.Settings.dnsAddr') || die '未读到 DNS 地址。'
     ACTIVE=0
-    say "广告卫士 v$current 安装成功。服务运行中，已启用开机启动。"
+    say "广告卫士 v$current 软件包已安装，服务已启动。尚未验证设备流量。"
     say "控制台：http://$addr/　DNS 监听：$dns"
     case "$addr" in 127.*|'[::1]'*) warn '控制台仅监听本机，请使用 SSH 隧道。' ;; esac
     say '全新安装默认账号 root，初始密码 password。请在可信内网立即改密。原有密码和配置继续有效。'
-    say '未改动原有 DNS、DHCP 和防火墙设置。'
+    say '安装不会自动接管客户端 DNS。请在首页核对最近的设备查询。'
+    if [ -x /usr/share/adshield/lan.sh ]; then
+        say '可选单设备试用：/etc/init.d/adshield connect 设备IPv4　退出：/etc/init.d/adshield disconnect'
+    fi
 }
 main() {
     ACTION=install

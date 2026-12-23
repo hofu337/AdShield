@@ -284,20 +284,30 @@ function graph(type,controls=''){
   return `<article><div class="between sectionhead"><h2>${t(type)}</h2><div class="actions">${controls}</div></div>
     <div class="chart"><canvas role="img" aria-label="${t(type)}"></canvas><output hidden></output></div></article>`
 }
+function dnsEvidence(sys,stats){
+  if(!sys.dns)return pill('failed')
+  const recent=ts=>ts>0&&stats.sampleTime>=ts&&stats.sampleTime-ts<=300
+  const direct=recent(stats.lastClientDNS)
+  const key=direct?'clientDNS':recent(stats.lastLocalDNS)?'localDNS':'waitingDNS'
+  return `<a class="pill ${direct?'good':''}" href="#network">${esc(t(key))}</a>`
+}
 function home({sys,stats}){
   const paused=Object.keys(stats.pauses||{}).length
   const hint=paused?`<a href="#settings" class="pill danger">${t('pause')} · ${n(paused)}</a>`:''
-  return page(hint+pill(sys.dns?'active':'failed'))+`<div class="stack">
+  return page(hint+dnsEvidence(sys,stats))+`<div class="stack">
     <div class="quad">
       ${tile('total',n(stats.total),'shield',true)}${tile('today',n(stats.today),'black')}
       ${tile('requests',n(stats.requests),'network')}${tile('rate',pc(stats.requests===0?0:100*stats.total/stats.requests),'rate')}
     </div>
     <div class="split">
-      <div class="stack">${graph('trend','<span class="pill good">DNS · '+t('live')+'</span>')}
+      <div class="stack">${graph('trend','<span class="pill">DNS · '+t('live')+'</span>')}
       <article><div class="between">
         ${['black','white','subscriptions','browser'].map(k=>`<a href="#${k==='browser'?'trend':k}"><span class="row muted">${icon(k==='browser'?'language':k)}${t(k)}</span><b class="big">${n(stats[k])}</b></a>`).join('')}
       </div></article></div>
       <div class="stack">${health(sys,stats.observe)}
+      <article>${list([['lastFiltered',stamp(stats.lastClientDNS)],['lastBlocked',stamp(stats.lastClientBlock)]])}
+      <small>${esc(t('clientDNSHint'))}</small>
+      ${sys.lanClient?'<p>'+esc(sys.lanClient)+' → '+esc(sys.lanBind)+'</p>':''}</article>
       <article>${list([['updated',stamp(stats.updated)],['version',esc(sys.version)]])}</article></div>
     </div></div>`
 }

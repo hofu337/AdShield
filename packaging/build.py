@@ -15,7 +15,7 @@ import tempfile
 
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
-VER = '0.1.0-r7'
+VER = '0.1.0-r8'
 EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH', '1797379200'))
 # OpenWrt arch string -> GOARCH. Never set "all" for machine code.
 TARGETS = {
@@ -115,6 +115,7 @@ def openwrt_tree(root, binary):
     write(root/'usr/sbin/adshield', binary.read_bytes(), 0o755)
     write(root/'etc/init.d/adshield', (SRC/'openwrt/adshield.init').read_bytes(), 0o755)
     write(root/'usr/share/adshield/manage.sh', (SRC/'openwrt/manage.sh').read_bytes(), 0o755)
+    write(root/'usr/share/adshield/lan.sh', (SRC/'openwrt/lan.sh').read_bytes(), 0o755)
     notices(root/'usr/share/adshield/licenses')
     # Root ACL and parent directories must not be private on the target.
     for p in [*root.rglob('*'), root]:

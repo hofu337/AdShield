@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -158,13 +159,23 @@ func (e *Engine) summary() any {
 		today = 0
 	}
 	ips := []string{}
-	for ip := range e.history {
+	var direct, localOnly, blocked int64
+	for ip, history := range e.history {
 		if ip != "" {
+			addr, err := netip.ParseAddr(ip)
+			if err == nil && !addr.Unmap().IsLoopback() {
+				direct = max(direct, history.activity.Filtered)
+				blocked = max(blocked, history.activity.Blocked)
+			} else {
+				localOnly = max(localOnly, history.activity.Filtered)
+			}
 			ips = append(ips, ip)
 		}
 	}
 	slices.Sort(ips)
-	return map[string]any{"total": e.stats.Total, "requests": e.stats.Requests, "today": today, "browser": e.stats.Browser, "black": len(p.Black), "white": len(p.White), "subscriptions": len(p.Feeds), "updated": p.Updated, "devices": ips, "pauses": e.activePauses(time.Now().Unix()), "observe": b}
+	return map[string]any{
+		"lastClientDNS": direct, "lastLocalDNS": localOnly, "lastClientBlock": blocked, "sampleTime": time.Now().Unix(),
+		"total": e.stats.Total, "requests": e.stats.Requests, "today": today, "browser": e.stats.Browser, "black": len(p.Black), "white": len(p.White), "subscriptions": len(p.Feeds), "updated": p.Updated, "devices": ips, "pauses": e.activePauses(time.Now().Unix()), "observe": b}
 }
 func region(n string) string {
 	suffix := n[strings.LastIndexByte(n, '.')+1:]

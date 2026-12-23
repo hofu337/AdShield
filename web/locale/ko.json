@@ -202,5 +202,9 @@
   "router": "라우터",
   "routerHint": "IP는 로컬에 고정됩니다. 주소 변경 후 다시 연결하세요. TCP 443 또는 80만 검사합니다.",
   "probeHint": "게이트웨이와 DNS를 검사합니다. A와 AAAA는 레코드 형식이며 전송 주소는 DNS 항목에 표시됩니다.",
-  "evidenceHint": "이웃과 LLDP는 참고 정보입니다. 시간은 시작 후 실제 DNS 처리 기록이며 모든 트래픽의 보호를 보장하지 않습니다."
+  "evidenceHint": "이웃과 LLDP는 참고 정보입니다. 시간은 시작 후 실제 DNS 처리 기록이며 모든 트래픽의 보호를 보장하지 않습니다.",
+  "clientDNS": "기기 DNS 수신",
+  "localDNS": "로컬 DNS만 수신",
+  "waitingDNS": "기기 DNS 대기 중",
+  "clientDNSHint": "최근 5분간 필터링한 요청입니다. 로컬 요청만으로는 기기를 식별할 수 없습니다."
 }

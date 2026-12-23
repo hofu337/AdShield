@@ -2,7 +2,7 @@
 
 安装前保留路由器管理通道和先前软件包。默认账号为 `root`、密码为 `password`，仅属于 AdShield。请在受信任、隔离的局域网进行首次配置并尽快改密。默认 HTTP 不加密，不应直接暴露在访客网络或广域网。可通过管理隧道访问，或在手动启动时指定 `-tls-cert` 和 `-tls-key`。
 
-[下载 r7](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r7) · [按设备与架构选包](targets.md) · [iStore 手动上传 .run](istore.md) · [爱快旁路](ikuai.md)
+[下载 r8](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r8) · [按设备与架构选包](targets.md) · [iStore 手动上传 .run](istore.md) · [爱快旁路](ikuai.md)
 
 ## SSH 自动安装
 
@@ -67,18 +67,18 @@
 以上一键命令会下载 main 分支的最新安装器。若希望固定使用本次测试过的脚本，可执行下面这条命令。它会先核对脚本本身的 SHA-256，再运行 `check` 检测和校验最新兼容安装包。把最后的 `check` 改为 `install` 即可安装。
 
 ```sh
-(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/v0.1.0-r7/install.sh && echo "8e0b7acc174823e6bc310652910bc3e4b7aaab892f55bfcdb798da18c0253900  $s" | sha256sum -c - && sh "$s" check)
+(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/v0.1.0-r8/install.sh && echo "548a1478bcca364cab25ac7435e1dc36ec46f004db5c87e0f0d6bb9f3c382fd2  $s" | sha256sum -c - && sh "$s" check)
 ```
 
-### 从 r6 升级到 r7
+### 从 r7 升级到 r8
 
-保留 [r6 安装包和校验清单](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r6)，单独安全备份 `/etc/adshield`，然后按上文运行 `check`。核实候选版本、包架构和管理地址，再执行 `update`。精简固件两步都要加 `--no-luci`。原账号、密码、配置和规则继续使用。升级后运行 `/usr/sbin/adshield -version`、`/etc/init.d/adshield status`，检查原密码登录、放行与拦截，再恢复计划任务。
+保留 [r7 安装包和校验清单](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r7)，单独安全备份 `/etc/adshield`，然后按上文运行 `check`。核实候选版本、包架构和管理地址，再执行 `update`。精简固件两步都要加 `--no-luci`。原账号、密码、配置和规则继续使用。升级后运行 `/usr/sbin/adshield -version`、`/etc/init.d/adshield status`，检查原密码登录、放行与拦截，再恢复计划任务。
 
-固定脚本版本只固定安装器。它仍选择最新兼容的 Release。需要指定 r7 时，请按下文的[手动安装与升级](#安装与升级)核验并安装 r7 文件。手动方式需自行备份、回退和维护 LuCI 入口。
+固定脚本版本只固定安装器。它仍选择最新兼容的 Release。需要指定 r8 时，请按下文的[手动安装与升级](#安装与升级)核验并安装 r8 文件。手动方式需自行备份、回退和维护 LuCI 入口。
 
 ### 定时升级
 
-默认仅自动刷新启用的规则订阅，域名索引随订阅重建。核心引擎与程序一同升级。固件识别和安装逻辑在安装器内，定时任务不会自动替换该脚本。软件定时升级由管理员选择启用。将核验过的 r7 脚本保存为 root 独占、其他用户不可写的 `/root/adshield-install.sh`，在现有计划任务中按需加入下面一行。不要用它覆盖已有任务。
+默认仅自动刷新启用的规则订阅，域名索引随订阅重建。核心引擎与程序一同升级。固件识别和安装逻辑在安装器内，定时任务不会自动替换该脚本。软件定时升级由管理员选择启用。将核验过的 r8 脚本保存为 root 独占、其他用户不可写的 `/root/adshield-install.sh`，在现有计划任务中按需加入下面一行。不要用它覆盖已有任务。
 
 ```cron
 17 4 * * * /bin/sh /root/adshield-install.sh auto-update
@@ -88,9 +88,9 @@
 
 ### 签名策略更新与回退
 
-r7 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上限](../policies/ai.json)。前者仅用于已有订阅证据的判断，后者只限制每批处理数量。更新不会启用模型、设置服务地址、发送查询记录或直接增删黑白名单。两个通道均须管理员主动执行或添加定时任务。
+r8 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上限](../policies/ai.json)。前者仅用于已有订阅证据的判断，后者只限制每批处理数量。更新不会启用模型、设置服务地址、发送查询记录或直接增删黑白名单。两个通道均须管理员主动执行或添加定时任务。
 
-在已安装 r7 的 OpenWrt 系路由器上按需选择通道。命令中的目录须与服务实际数据目录一致。
+在已安装 r8 的 OpenWrt 系路由器上按需选择通道。命令中的目录须与服务实际数据目录一致。
 
 ```sh
 /usr/sbin/adshield -data /etc/adshield -update-policy recognition
@@ -118,8 +118,8 @@ r7 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上�
 - 识别 OpenWrt、iStoreOS、Kwrt、ImmortalWrt、FriendlyWrt 的 21.02、22.03、23.05、24.10、25.12 系列正式版、RC、带版本号的快照及单独的 SNAPSHOT 标识。以唯一活动的 opkg 或 apk-tools 3 数据库为准，核对 libc 包、固件架构、CPU 和 MIPS 字节序。未知系列、架构矛盾或同时发现两套活动包数据库时停止。21.02.7 的虚拟机记录限于 OpenWrt x86_64。详见[测试范围](compatibility.md)及[设备清单](targets.md)。
 - 预检显示可读取的设备型号、端口占用、已发现的代理服务配置及 procd 运行状态。首次安装若本地 5354 或管理端口 8088 冲突会停止，未发现本机 UDP 53 时会提示核对上游。安装器不会停用其他插件。Kwrt 25.12-SNAPSHOT 若使用 opkg 且 libc 与固件均报告 `aarch64_generic`，应选择对应 IPK。通过预检后仍需实测现有代理与 DNS 路径。
 - 要求常规 OpenWrt BusyBox 工具、`jsonfilter`、`ubus`、`sha256sum`、`netstat`、CA 根证书，以及可用的 curl 或支持 HTTPS 和自定义请求头的 wget。默认需要现有 LuCI 框架。没有 LuCI 时，在安装或升级命令的操作名后追加 `--no-luci`，仅使用独立控制台。不会替你刷新软件源、安装整套 Web 服务器或替换其他插件。
-- 为 r7 预留 `/usr` 至少 16 MiB，`/etc` 至少 2 MiB，`/tmp` 至少 8 MiB 加两倍配置目录大小。可用内存至少 48 MiB 加一份配置目录大小。已有安装需再为临时空间和可用内存各预留 6 MiB。实际运行还需为订阅、日志和并发查询留余量。
-- 使用最新 100 条 GitHub Release 记录，按 `v主.次.补丁-r修订` 比较版本号，手动操作包含预发布版本。仅使用当前仓库、对应平台且已上传的精确文件名和 SHA256SUMS。脚本核对 GitHub 的附件摘要和下载清单，另固定 r3、r4、r5、r6 和 r7 清单的 SHA-256。校验失败会在安装前退出。r7 沿用 r4 的 [OpenWrt APK 发布公钥](../packaging/openwrt/adshield-r4.pem)校验签名。IPK 不含独立签名。
+- 为 r8 预留 `/usr` 至少 16 MiB，`/etc` 至少 2 MiB，`/tmp` 至少 8 MiB 加两倍配置目录大小。可用内存至少 48 MiB 加一份配置目录大小。已有安装需再为临时空间和可用内存各预留 6 MiB。实际运行还需为订阅、日志和并发查询留余量。
+- 使用最新 100 条 GitHub Release 记录，按 `v主.次.补丁-r修订` 比较版本号，手动操作包含预发布版本。仅使用当前仓库、对应平台且已上传的精确文件名和 SHA256SUMS。脚本核对 GitHub 的附件摘要和下载清单，另固定 r3、r4、r5、r6、r7 和 r8 清单的 SHA-256。校验失败会在安装前退出。r8 沿用 r4 的 [OpenWrt APK 发布公钥](../packaging/openwrt/adshield-r4.pem)校验签名。IPK 不含独立签名。
 - 通过 curl 下载 Release 原始文件，OpenWrt wget 优先使用 GitHub 附件 API 并在传输失败时重试直链。若被限流，请稍后再试。请勿关闭证书验证。仅恢复经过摘要核对的 r2、r3 历史 APK 时使用旧版未签名包兼容路径，不能借此安装新包。
 
 ### 控制台与回滚
@@ -128,10 +128,10 @@ r7 可单独更新[识别标签](../policies/recognition.json)和 [AI 批量上�
 
 跨版本升级前会预先下载并校验旧版包，再停服务、备份配置。旧版本未公开时，请提前准备对应架构旧包和独立可信摘要，否则脚本会在改动服务前停止。`--rollback-package` 指定升级失败时的恢复包，不会主动降级。
 
-下例只适用于已安装 r6 的 x86_64 opkg 设备。先把核验过的 r6 原包放到示例位置，在保存 r7 安装器的目录下执行。其他设备使用对应的旧版本、架构和摘要。
+下例只适用于已安装 r7 的 x86_64 opkg 设备。先把核验过的 r7 原包放到示例位置，在保存 r8 安装器的目录下执行。其他设备使用对应的旧版本、架构和摘要。
 
 ```sh
-sh install.sh update --rollback-package /tmp/adshield_0.1.0-r6_x86_64.ipk 9ed3604f919fdd9463c0c920302ffa9f08e20fb4df80ee55de0ba7cabac38857
+sh install.sh update --rollback-package /tmp/adshield_0.1.0-r7_x86_64.ipk 7c3608640b1335761b8dd557e8297c35e71cf1b9eae8c4f2a7f29e51b233b492
 ```
 
 安装、服务检查或 LuCI 部署失败时，会尝试移除新装包或恢复旧版本、配置、服务状态及 LuCI 文件。若恢复不完整，终端会打印临时目录位置。目录内可能有口令哈希、令牌和配置，只能由管理员查看。断电或强制终止会中断回滚，重启还会清空临时目录。升级前仍建议离线备份。卸载已安装的版本可直接运行本地保存的 `sh install.sh uninstall`，无需联网，也不会清空配置。
@@ -142,9 +142,9 @@ sh install.sh update --rollback-package /tmp/adshield_0.1.0-r6_x86_64.ipk 9ed360
 
 | 设备环境 | 检查 | 应用包 |
 |---|---|---|
-| 使用 opkg 的兼容系统 | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r7_<架构>.ipk` |
-| 使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r7.apk` |
-| iStoreOS 手动上传 | [核对架构与上传方式](istore.md) | `istore/adshield-istore-0.1.0-r7-<架构>.run` |
+| 使用 opkg 的兼容系统 | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r8_<架构>.ipk` |
+| 使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r8.apk` |
+| iStoreOS 手动上传 | [核对架构与上传方式](istore.md) | `istore/adshield-istore-0.1.0-r8-<架构>.run` |
 | 爱快 iKuai | 在另一台 Linux 机器运行 `uname -m` | 仅用 `packages/ikuai/` 下的外部服务 |
 
 同时核对 `grep '^DISTRIB_ARCH=' /etc/openwrt_release` 的结果。`apk --print-arch` 可能只显示处理器类型，不能仅凭 `aarch64` 选包。
@@ -164,8 +164,8 @@ sh install.sh update --rollback-package /tmp/adshield_0.1.0-r6_x86_64.ipk 9ed360
 set -eu
 cd /tmp/adshield-install
 echo '8d622b956e87747ecb1ba46fc8f4ace5db61be58a90ac2538359f47131a93276  manage.sh' | sha256sum -c -
-pkg=./adshield_0.1.0-r7_x86_64.ipk
-sum='7c3608640b1335761b8dd557e8297c35e71cf1b9eae8c4f2a7f29e51b233b492'
+pkg=./adshield_0.1.0-r8_x86_64.ipk
+sum='d65dd7f65fd5b6ad7c2005b7a3a1878659052c019b1416ac9492f35cceb9c9bd'
 sh manage.sh install "$pkg" "$sum"
 # 以后升级使用 sh manage.sh upgrade "$pkg" "$sum"
 /etc/init.d/adshield status
@@ -173,15 +173,41 @@ logread -e adshield
 )
 ```
 
-脚本需要设备管理员权限。升级前在 /tmp 生成带随机后缀的私有备份，含密码哈希、扩展令牌和模型密钥材料，应在重启前安全转存。手动安装 r7 APK 使用脚本内置公钥及临时密钥目录，不更改软件源或系统信任库。IPK 使用本机 opkg。
+脚本需要设备管理员权限。升级前在 /tmp 生成带随机后缀的私有备份，含密码哈希、扩展令牌和模型密钥材料，应在重启前安全转存。手动安装 r8 APK 使用脚本内置公钥及临时密钥目录，不更改软件源或系统信任库。IPK 使用本机 opkg。
 
 安装脚本创建无交互登录的专用账号 adshield、0700 数据目录 /etc/adshield 和 procd 服务。首次启动尝试获取逻辑接口 lan 的私有 IPv4。无法获取时仅在 127.0.0.1:8088 监听。正常情况下访问 `http://路由器局域网地址:8088/`。初始 DNS 监听为 127.0.0.1:5354，转发到现有本地 dnsmasq 的 127.0.0.1:53，默认不接管任何客户端。缺少 dnsmasq、证书信任库或系统时间异常时先补齐对应环境；订阅需要 CA 证书及正确时间。
 
 - 单机验证可先在路由器上查询 127.0.0.1 的 5354 端口。若要从另一台电脑测试，在系统设置明确确认后选择本机私网 IP 和未占用的高端口，并限定试用设备 IP，重启插件后运行 `dig @路由器局域网地址 -p 5354 example.org`。用 `+tcp` 再测试一次。普通系统 DNS 设置常常不支持高端口，不能仅填写路由器 IP 就认定已通过本插件。
-- 本服务以普通用户运行，不应抢占系统的 53 端口。没有程序主动修改 dnsmasq、DHCP、网关、防火墙或系统 DNS。对接 AdGuard Home 时应指定现有 DNS 监听地址，避免上游再转发回插件造成环路。
+- 过滤进程以普通用户运行，保留原有 53 端口。默认安装不改 dnsmasq、DHCP、网关、防火墙或系统 DNS。明确开启单设备试用后，独立看护进程才会以管理员权限维护临时转发规则。对接 AdGuard Home 时应指定现有 DNS 监听地址，避免上游再转发回插件造成环路。
 - 管理员可运行 `/etc/init.d/adshield restart`、`stop`、`disable`、`enable`。启停前检查依赖该服务的客户端。监听参数只用于初始化，后续配置从数据目录读取。
 - 没有设备管理员权限时，可以把已校验、解包后的 `usr/sbin/adshield` 放到同架构且允许执行的 Linux 工作目录。用 `./adshield -data ./private -web 127.0.0.1:8088 -dns 127.0.0.1:5354 -upstream 127.0.0.1:53` 前台试运行。不会注册服务。
 - 卸载前先将试用客户端恢复到原 DNS，再运行 `sh /usr/share/adshield/manage.sh remove`。仅卸载包本身，保留专用账号和 /etc/adshield。需要回退整包时先停服务、保存现状，卸载后使用已核验的旧包并在停服状态恢复对应版本私有目录。备份只应恢复到原设备，先核对归属和权限。
+
+## 单设备接入
+
+适用于已安装 r8 且使用默认 DNS 配置的 OpenWrt 系路由器。管理页可访问只说明网页服务可用。打开管理页或使用内置连接测试不会生成客户端拦截记录。
+
+1. 在路由器的 DHCP 租约中找到目标设备的**当前局域网 IPv4**，确认设备直接连接到这个 LAN。建议先固定租约，避免地址转给其他设备。手机应使用这条 Wi-Fi 网络。
+2. 保留 SSH 管理通道。以下命令会重启插件，当前网页会话需重新登录。将示例地址替换为目标设备地址，不要填路由器地址。
+
+```sh
+/etc/init.d/adshield connect 192.168.1.22
+```
+
+3. 在所选设备访问新域名，查看首页和网络检测中该来源的过滤时间。只有相应来源出现真实查询才说明这条路径生效。拦截计数只记录实际命中的规则。不要把整个电商或视频平台加入黑名单。
+4. 如出现解析异常、需切换设备或准备更新插件，执行下面的命令退出试用。服务重启或路由器重启也会退出。已建立的连接和缓存可能需要等待过期。
+
+```sh
+/etc/init.d/adshield disconnect
+```
+
+**范围与限制**
+
+- 逐次只选一个直连私网 IPv4。要求 procd、nftables、ip、netstat、nslookup、ubus、jsonfilter 等工具可用，且 127.0.0.1 的 53 端口可解析 localhost。自定义监听、上游或不匹配的试用设备限制会阻止附加监听。使用其他 DNS 管理软件前请核对自己的转发路径，避免环路。
+- 只有显式执行 connect 才建立临时 nftables 表 `ip adshield_trial`。只处理所选来源经 LAN 进入的普通 UDP/TCP 53 查询，转至路由器 LAN IPv4 的 5354。附加监听拒绝其他来源。排除其他私网解析器，保留原有优先级更高的地址转换。未命中规则的查询转给原有本地 53 端口。不会重写网络、DHCP 或防火墙配置文件。
+- 接入前检查路由与规则语法。运行期间监测端口、进程和本地上游，异常时撤下转发。看护进程突然退出后，集合元素最多约 25 秒过期，已建立的连接可能继续保留。请以实际解析情况为准。
+- 不处理 IPv6 传输、加密 DNS、VPN 隧道内的查询、移动网络、应用内缓存或固定 IP。选择 IPv4 传输的 AAAA 查询仍可经过过滤。已有代理提前接管的流量可能绕过此路径。未验证所有代理组合。DNS 无法单独移除与正常内容共用域名的广告。
+- 仅显示最近五分钟内有过滤记录的来源状态。最近过滤与最近拦截的时间可早于五分钟，来自本次服务启动后的记录。使用代理、NAT 或转发器时，看到的来源可能是转发器。
 
 ## 爱快独立外部服务
 
@@ -189,7 +215,7 @@ logread -e adshield
 
 ## 构建与验收边界
 
-本次 r7 的 18 个 OpenWrt 安装包由[18 份官方 SDK 的构建流程](sdk.md)生成。21.02.7、22.03.7 和 23.05.6 的 x86_64 虚拟机复用了 24.10.5 SDK 的 IPK。安装、升级和内存测试汇总见[验证摘要](compatibility.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
+本次 r8 的 18 个 OpenWrt 安装包由[18 份官方 SDK 的构建流程](sdk.md)生成。旧版固件的历史测试请参阅对应发布记录。安装、升级和内存测试汇总见[验证摘要](compatibility.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
 
 项目根目录执行以下命令，需要 Go（版本参见 go.mod）、Python 3.9+、apk-tools 3.x，离线安装验证还需要 OpenWrt opkg 主机工具。Linux 普通用户运行 apk mkpkg 时使用 fakeroot 确保包属主为 root。构建脚本会拒绝错误的架构、权限和元数据。
 

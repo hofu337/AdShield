@@ -202,5 +202,9 @@
   "router": "Yönlendirici",
   "routerHint": "IP yerel olarak bağlanır. Adres değişirse tekrar bağlayın. Yalnız TCP 443 veya 80 sınanır.",
   "probeHint": "Ağ geçidi ve DNS testi. A ve AAAA kayıt türleridir. Taşıma adresi DNS hedefinde görünür.",
-  "evidenceHint": "Komşular ve LLDP ipucudur. Saatler başlangıçtan sonraki DNS isteklerini gösterir, tam koruma garantisi vermez."
+  "evidenceHint": "Komşular ve LLDP ipucudur. Saatler başlangıçtan sonraki DNS isteklerini gösterir, tam koruma garantisi vermez.",
+  "clientDNS": "İstemci DNS sorgusu alındı",
+  "localDNS": "Yalnızca yerel DNS",
+  "waitingDNS": "İstemci DNS sorgusu bekleniyor",
+  "clientDNSHint": "Son 5 dakikada filtrelenen sorgular. Yerel sorgular cihazı tanımlamaz."
 }

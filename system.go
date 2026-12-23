@@ -117,7 +117,7 @@ func (a *app) system() object {
 		}
 	}
 	s := c.Settings
-	return object{"cpu": cpu, "memory": percent, "ramMB": ram, "diskMB": disk, "uptime": up, "started": a.started.Unix(), "os": osName(), "arch": runtime.GOARCH, "version": version, "network": network(), "dns": a.e.Running(), "ai": ai, "web": s.Web, "dnsAddr": s.DNS, "upstream": s.Upstream, "mode": s.Mode, "service": a.service, "refresh": s.Refresh, "trial": s.Trial, "logLimit": s.Limit, "autoStart": auto}
+	return object{"cpu": cpu, "memory": percent, "ramMB": ram, "diskMB": disk, "uptime": up, "started": a.started.Unix(), "os": osName(), "arch": runtime.GOARCH, "version": version, "network": network(), "dns": a.e.Running(), "ai": ai, "web": s.Web, "dnsAddr": s.DNS, "lanClient": a.lanClient, "lanBind": a.lanBind, "upstream": s.Upstream, "mode": s.Mode, "service": a.service, "refresh": s.Refresh, "trial": s.Trial, "logLimit": s.Limit, "autoStart": auto}
 }
 func probe(server string, timeout time.Duration) bool {
 	q := new(dns.Msg).SetQuestion("example.com.", dns.TypeA)

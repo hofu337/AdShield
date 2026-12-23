@@ -202,5 +202,9 @@
   "router": "Roteador",
   "routerHint": "Vínculo local do IP. Vincule novamente se mudar. Só são testadas as portas TCP 443 ou 80.",
   "probeHint": "Teste o gateway e o DNS. A e AAAA são tipos de registro. O destino DNS mostra o transporte.",
-  "evidenceHint": "Vizinhos e LLDP são indícios. Os horários indicam consultas DNS desde o início e não garantem cobertura total."
+  "evidenceHint": "Vizinhos e LLDP são indícios. Os horários indicam consultas DNS desde o início e não garantem cobertura total.",
+  "clientDNS": "DNS de cliente recebido",
+  "localDNS": "Só DNS local",
+  "waitingDNS": "Aguardando DNS de clientes",
+  "clientDNSHint": "Consultas filtradas nos últimos 5 minutos. Consultas locais não identificam dispositivos."
 }

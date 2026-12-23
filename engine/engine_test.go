@@ -498,3 +498,47 @@ func TestDeviceAndAuto(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestClientEvidence(t *testing.T) {
+	e := fresh(t)
+	now := time.Now()
+	check := func(local, filtered, blocked int64) {
+		t.Helper()
+		s := e.summary().(map[string]any)
+		if s["lastClientDNS"] != filtered || s["lastClientBlock"] != blocked || s["lastLocalDNS"] != local {
+			t.Fatal(s)
+		}
+	}
+	e.stats.Requests = 321
+	e.stats.Total = 30
+	check(0, 0, 0)
+	e.account(now, "127.0.0.1", "example.org", true, decision{}, false)
+	e.account(now, "::1", "example.org", true, decision{}, false)
+	e.account(now, "192.168.1.10", "example.org", false, decision{}, false)
+	e.account(now, "192.168.1.11", "example.org", true, decision{}, true)
+	check(now.Unix(), 0, 0)
+	e.account(now, "192.168.1.12", "example.org", true, decision{}, false)
+	check(now.Unix(), now.Unix(), 0)
+	e.account(now, "fd00::2", "ads.example.org", true, decision{block: true}, false)
+	check(now.Unix(), now.Unix(), now.Unix())
+}
+
+func TestRejectUnsafeSecondaryListener(t *testing.T) {
+	e := fresh(t)
+	if err := e.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"", "192.168.1.1", "8.8.8.8", "127.0.0.1", "::1", "1.1.1.1;exit"} {
+		if e.StartClient("192.168.1.1:5354", ip) != invalid {
+			t.Fatal(ip)
+		}
+	}
+	for _, addr := range []string{"0.0.0.0:5354", "127.0.0.1:5354", "8.8.8.8:5354", "192.168.1.1:53"} {
+		if e.StartClient(addr, "192.168.1.2") != invalid {
+			t.Fatal(addr)
+		}
+	}
+	if !e.Running() {
+		t.Fatal("primary listener stopped")
+	}
+}

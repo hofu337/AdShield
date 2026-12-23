@@ -202,5 +202,9 @@
   "router": "Router",
   "routerHint": "IP diikat secara lokal. Ikat lagi bila berubah. Hanya TCP 443 atau 80 yang diuji.",
   "probeHint": "Uji gerbang dan DNS. A dan AAAA adalah jenis rekaman. Lihat tujuan DNS untuk alamat koneksi.",
-  "evidenceHint": "Tetangga dan LLDP hanya petunjuk. Waktu menunjukkan permintaan DNS sejak mulai dan tidak menjamin perlindungan penuh."
+  "evidenceHint": "Tetangga dan LLDP hanya petunjuk. Waktu menunjukkan permintaan DNS sejak mulai dan tidak menjamin perlindungan penuh.",
+  "clientDNS": "DNS perangkat diterima",
+  "localDNS": "DNS lokal saja",
+  "waitingDNS": "Menunggu DNS perangkat",
+  "clientDNSHint": "Kueri yang difilter dalam 5 menit terakhir. Kueri lokal tidak dapat mengidentifikasi perangkat."
 }

@@ -202,5 +202,9 @@
   "router": "Bộ định tuyến",
   "routerHint": "Chỉ liên kết IP cục bộ. Liên kết lại nếu đổi địa chỉ. Chỉ kiểm tra TCP 443 hoặc 80.",
   "probeHint": "Kiểm tra cổng và DNS. A và AAAA là loại bản ghi. Xem địa chỉ truyền tại đích DNS.",
-  "evidenceHint": "Láng giềng và LLDP chỉ là gợi ý. Thời gian phản ánh truy vấn DNS từ khi khởi động, không đảm bảo bảo vệ toàn bộ."
+  "evidenceHint": "Láng giềng và LLDP chỉ là gợi ý. Thời gian phản ánh truy vấn DNS từ khi khởi động, không đảm bảo bảo vệ toàn bộ.",
+  "clientDNS": "Đã nhận DNS từ thiết bị",
+  "localDNS": "Chỉ có DNS cục bộ",
+  "waitingDNS": "Chờ DNS từ thiết bị",
+  "clientDNSHint": "Truy vấn đã lọc trong 5 phút qua. Không xác định được thiết bị qua truy vấn cục bộ."
 }

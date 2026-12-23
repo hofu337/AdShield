@@ -202,5 +202,9 @@
   "router": "Router",
   "routerHint": "Binding pins an IP locally. Bind again after an address change. Tests only check TCP 443 or 80 and never configure the router.",
   "probeHint": "Test gateway and DNS on demand. A and AAAA are record types. Check the DNS endpoint for the transport address.",
-  "evidenceHint": "Neighbours and LLDP are hints. Times reflect actual DNS requests since startup and cannot establish coverage of all traffic."
+  "evidenceHint": "Neighbours and LLDP are hints. Times reflect actual DNS requests since startup and cannot establish coverage of all traffic.",
+  "clientDNS": "Client DNS seen",
+  "localDNS": "Local DNS only",
+  "waitingDNS": "Waiting for client DNS",
+  "clientDNSHint": "Filtered queries in the last 5 minutes. Local requests cannot identify individual devices."
 }

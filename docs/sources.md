@@ -1,4 +1,4 @@
-# AdShield v0.1.0-r7 的上游来源与复验材料
+# AdShield v0.1.0-r8 的上游来源与复验材料
 
 [主项目](../README.md) 使用 [MIT 许可证](../LICENSE)，版权归 AdShield contributors。下列第三方代码保留各自的许可与署名。固件、SDK、测试镜像和在线规则仅列明来源与校验依据，安装包不含这些归档。判断兼容性请查看[验证报告](compatibility.md)和[设备状态](targets.md)。
 
@@ -43,7 +43,7 @@
 
 本仓库的[识别标签](../policies/recognition.json)和 [AI 批量参数](../policies/ai.json)为两个独立的数据文件，初始修订均为 1。[策略加载器](../policy.go)使用[内置公钥](../packaging/openwrt/adshield-r4.pem)核对签名、通道和字段。AI 连接由用户选配，策略文件不含第三方模型权重或 API 密钥。
 
-[SSH 安装器](../install.sh)从 [AdShield Releases](https://github.com/hofu337/AdShield/releases) 选择与活动包管理器和完整包架构匹配的附件，核对 GitHub 摘要、[发布清单](../SHA256SUMS)及下载文件。r5、r6、r7 的 OpenWrt APK 另验包签名。r2、r3 的历史未签名 APK 仅供相应旧版升级失败后恢复已校验的原包。
+[SSH 安装器](../install.sh)从 [AdShield Releases](https://github.com/hofu337/AdShield/releases) 选择与活动包管理器和完整包架构匹配的附件，核对 GitHub 摘要、[发布清单](../SHA256SUMS)及下载文件。r5、r6、r7、r8 的 OpenWrt APK 另验包签名。r2、r3 的历史未签名 APK 仅供相应旧版升级失败后恢复已校验的原包。
 
 ## 构建与隔离测试使用的固件
 

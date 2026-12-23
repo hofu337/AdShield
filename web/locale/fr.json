@@ -202,5 +202,9 @@
   "router": "Routeur",
   "routerHint": "Association locale de l’IP à renouveler si elle change. Seuls les ports TCP 443 ou 80 sont testés.",
   "probeHint": "Test manuel de la passerelle et du DNS. A et AAAA désignent les enregistrements, le serveur indique le transport.",
-  "evidenceHint": "Voisins et LLDP sont indicatifs. Les heures reflètent les requêtes DNS depuis le démarrage, sans garantir la couverture de tout le trafic."
+  "evidenceHint": "Voisins et LLDP sont indicatifs. Les heures reflètent les requêtes DNS depuis le démarrage, sans garantir la couverture de tout le trafic.",
+  "clientDNS": "DNS client reçu",
+  "localDNS": "DNS local seul",
+  "waitingDNS": "En attente du DNS client",
+  "clientDNSHint": "Requêtes filtrées depuis 5 minutes. Les requêtes locales ne permettent pas d’identifier les appareils."
 }

@@ -21,6 +21,30 @@ func (e *Engine) Start(listen string) error {
 	if err != nil || listen == e.upstream.Load().(string) || len(e.servers) != 0 || e.ctx.Err() != nil || !local(addr.Addr()) {
 		return invalid
 	}
+	return e.serveAt(listen, e, true)
+}
+
+// StartClient accepts a single source on the optional secondary listener.
+// Local diagnostics stay on the primary listener.
+func (e *Engine) StartClient(bind, source string) error {
+	dst, err := netip.ParseAddrPort(bind)
+	src, srcErr := netip.ParseAddr(source)
+	if err != nil || srcErr != nil || !dst.Addr().Is4() || !dst.Addr().IsPrivate() ||
+		!src.Is4() || !src.IsPrivate() || src == dst.Addr() || dst.Port() != 5354 ||
+		!e.Running() || len(e.servers) != 2 || bind == e.upstream.Load().(string) {
+		return invalid
+	}
+	return e.serveAt(bind, dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+		client, err := netip.ParseAddrPort(w.RemoteAddr().String())
+		if err != nil || client.Addr().Unmap() != src {
+			_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeRefused))
+			return
+		}
+		e.ServeDNS(w, q)
+	}), false)
+}
+
+func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error {
 	tcp, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
@@ -30,13 +54,18 @@ func (e *Engine) Start(listen string) error {
 		tcp.Close()
 		return err
 	}
-	e.servers = []*dns.Server{
-		{Handler: e, Net: "udp", PacketConn: udp, UDPSize: 4096},
-		{Handler: e, Net: "tcp", Listener: netutil.LimitListener(tcp, cap(e.slots)), ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
+	servers := []*dns.Server{
+		{Handler: handler, Net: "udp", PacketConn: udp, UDPSize: 4096},
+		{Handler: handler, Net: "tcp", Listener: netutil.LimitListener(tcp, cap(e.slots)), ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
 	}
-	for _, srv := range e.servers {
+	for _, srv := range servers {
 		started := make(chan error, 2)
-		srv.NotifyStartedFunc = func() { e.serving.Add(1); started <- nil }
+		srv.NotifyStartedFunc = func() {
+			if primary {
+				e.serving.Add(1)
+			}
+			started <- nil
+		}
 		e.wg.Add(1)
 		go func() {
 			defer e.wg.Done()
@@ -45,7 +74,9 @@ func (e *Engine) Start(listen string) error {
 				e.Log("error", "dns "+srv.Net+" listener stopped")
 			}
 			started <- err
-			e.serving.Add(-1)
+			if primary {
+				e.serving.Add(-1)
+			}
 		}()
 		if err = <-started; err != nil {
 			_ = udp.Close()
@@ -53,6 +84,7 @@ func (e *Engine) Start(listen string) error {
 			return err
 		}
 	}
+	e.servers = append(e.servers, servers...)
 	e.Log("system", "dns "+tcp.Addr().String())
 	return nil
 }

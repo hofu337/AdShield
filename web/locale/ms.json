@@ -202,5 +202,9 @@
   "router": "Penghala",
   "routerHint": "IP diikat secara setempat. Ikat semula jika berubah. Hanya TCP 443 atau 80 diuji.",
   "probeHint": "Uji gerbang dan DNS. A dan AAAA ialah jenis rekod. Lihat destinasi DNS untuk alamat sambungan.",
-  "evidenceHint": "Jiran dan LLDP hanya petunjuk. Masa menunjukkan permintaan DNS sejak bermula dan tidak menjamin perlindungan penuh."
+  "evidenceHint": "Jiran dan LLDP hanya petunjuk. Masa menunjukkan permintaan DNS sejak bermula dan tidak menjamin perlindungan penuh.",
+  "clientDNS": "DNS peranti diterima",
+  "localDNS": "DNS setempat sahaja",
+  "waitingDNS": "Menunggu DNS peranti",
+  "clientDNSHint": "Pertanyaan ditapis dalam 5 minit terakhir. Pertanyaan setempat tidak mengenal pasti peranti."
 }

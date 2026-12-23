@@ -202,5 +202,9 @@
   "router": "Router",
   "routerHint": "Lokal lang ang pag-uugnay. Ulitin kapag nagbago ang IP. TCP 443 o 80 lang ang sinusubukan.",
   "probeHint": "Subukan ang gateway at DNS. Ang A at AAAA ay uri ng tala. Tingnan ang target na DNS para sa address.",
-  "evidenceHint": "Pahiwatig lang ang mga kapitbahay at LLDP. Ang oras ng DNS mula nang magsimula ay hindi garantiya ng ganap na proteksyon."
+  "evidenceHint": "Pahiwatig lang ang mga kapitbahay at LLDP. Ang oras ng DNS mula nang magsimula ay hindi garantiya ng ganap na proteksyon.",
+  "clientDNS": "May DNS mula sa device",
+  "localDNS": "Lokal na DNS lang",
+  "waitingDNS": "Naghihintay ng DNS ng device",
+  "clientDNSHint": "Mga na-filter na query sa nakaraang 5 minuto. Hindi matukoy ang device mula sa lokal na query."
 }

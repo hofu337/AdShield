@@ -202,5 +202,9 @@
   "router": "Router",
   "routerHint": "Die IP wird lokal gebunden. Bei Adresswechsel erneut binden. Nur TCP 443 oder 80 wird geprüft.",
   "probeHint": "Gateway und DNS manuell prüfen. A und AAAA sind Eintragstypen. Das DNS-Ziel zeigt den Transportweg.",
-  "evidenceHint": "Nachbarn und LLDP liefern Hinweise. Zeiten gelten für DNS-Anfragen seit dem Start und belegen keinen vollständigen Schutz."
+  "evidenceHint": "Nachbarn und LLDP liefern Hinweise. Zeiten gelten für DNS-Anfragen seit dem Start und belegen keinen vollständigen Schutz.",
+  "clientDNS": "Client-DNS empfangen",
+  "localDNS": "Nur lokales DNS",
+  "waitingDNS": "Warte auf Client-DNS",
+  "clientDNSHint": "Gefilterte Anfragen der letzten 5 Minuten. Lokale Anfragen lassen sich keinem Gerät zuordnen."
 }

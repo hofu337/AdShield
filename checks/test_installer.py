@@ -133,7 +133,7 @@ class Installer(unittest.TestCase):
         script = self.root / "run.sh"
         script.write_text(self.prefix + "\n" + STUBS + "\n" + body + "\n")
         env = dict(ROOT=str(self.root), PATH=str(self.root / "tools"), MACHINE=kernel or machine,
-                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r7",
+                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r8",
                    APK_TOOLS=apk_tools, FREE=str(free), TRANSFER=transfer)
         if not (self.root / "tools/hexdump").exists():
             env["ENDIAN"] = str((self.root / "bin/busybox").read_bytes()[5])
@@ -152,8 +152,8 @@ class Installer(unittest.TestCase):
             for pm in ("opkg", "apk"):
                 with self.subTest(pm=pm, arch=arch):
                     output = self.check_shell('platform; pkg_name "$(installed)"', arch=arch, pm=pm)
-                    name = (f"adshield_0.1.0-r7_{arch}.ipk" if pm == "opkg"
-                            else f"adshield-{arch}-0.1.0-r7.apk")
+                    name = (f"adshield_0.1.0-r8_{arch}.ipk" if pm == "opkg"
+                            else f"adshield-{arch}-0.1.0-r8.apk")
                     self.assertEqual(output.splitlines()[-1], name)
                     self.assertIn(name, self.manifest)
 
@@ -357,11 +357,11 @@ netstat() { printf 'udp 0 0 192.0.2.11:53 0.0.0.0:*\\nudp 0 0 :::53 :::*\\n'; }
 
     def test_auto_update_only_uses_stable(self):
         rows = [(f"v0.1.0-r{i}", False, [f"adshield_0.1.0-r{i}_x86_64.ipk", "SHA256SUMS"])
-                for i in (7, 4)]
+                for i in (8, 4)]
         script = release_filter(rows, stable={"v0.1.0-r4"}) + 'platform; choose_release; echo "$NEW"'
-        self.assertEqual(self.check_shell(script).splitlines()[-1], "0.1.0-r7")
+        self.assertEqual(self.check_shell(script).splitlines()[-1], "0.1.0-r8")
         self.assertEqual(self.check_shell("ACTION=auto-update\n" + script).splitlines()[-1], "0.1.0-r4")
-        self.check_shell("ACTION=auto-update; OLD=0.1.0-r7\n" + script, refusal="降级")
+        self.check_shell("ACTION=auto-update; OLD=0.1.0-r8\n" + script, refusal="降级")
         self.check_shell("ACTION=auto-update\n" + release_filter(rows) + "platform; choose_release",
                          refusal="没有")
 
@@ -379,7 +379,7 @@ netstat() { printf 'udp 0 0 192.0.2.11:53 0.0.0.0:*\\nudp 0 0 :::53 :::*\\n'; }
         digest = hashlib.sha256(payload).hexdigest()
         for variant in ("curl", "wget", "corrupt", "duplicate", "api", "pinned"):
             with self.subTest(variant=variant):
-                version = "0.1.0-r7" if variant == "pinned" else "0.1.0-r8"
+                version = "0.1.0-r8" if variant == "pinned" else "0.1.0-r9"
                 row = f"{digest}  adshield_{version}_x86_64.ipk\n"
                 data = (row * (2 if variant == "duplicate" else 1)).encode()
                 (self.root / "manifest").write_bytes(data)

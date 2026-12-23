@@ -5,7 +5,7 @@ USE_PROCD=1
 
 start_service() {
     . /lib/functions/network.sh
-    local bind_ip
+    local bind_ip device client="${ADSHIELD_CLIENT:-}"
     network_get_ipaddr bind_ip lan || bind_ip=127.0.0.1
     case "$bind_ip" in
       10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*) ;;
@@ -14,13 +14,59 @@ start_service() {
     # Never fall back to root when the package account could not be provisioned.
     [ -d /etc/adshield ] && [ ! -L /etc/adshield ] || return 1
     awk -F: '$1=="adshield" && $3>0 && $4>0 {safe=1} END{exit !safe}' /etc/passwd || return 1
-    procd_open_instance
+    procd_open_instance instance1
     procd_set_param command /usr/sbin/adshield -service -data /etc/adshield \
         -web "$bind_ip:8088" -dns 127.0.0.1:5354 -upstream 127.0.0.1:53
+    if [ -n "$client" ] && network_get_device device lan; then
+        procd_append_param command -lan-bind "$bind_ip:5354" -lan-client "$client"
+    else
+        client=''
+    fi
     procd_set_param user adshield
     procd_set_param group adshield
     procd_set_param respawn 20 5 5
     procd_set_param stdout 1
     procd_set_param stderr 1
     procd_close_instance
+    if [ -n "$client" ]; then
+        procd_open_instance dnswatch
+        procd_set_param command /usr/share/adshield/lan.sh watch "$client" "$bind_ip" "$device"
+        procd_set_param stderr 1
+        procd_set_param term_timeout 10
+        procd_close_instance
+    fi
+}
+
+# Only this explicit SSH command requests interception. Do not persist the
+# source IP across restarts, where a DHCP lease could belong to someone else.
+extra_command "connect" "接入一台设备的普通 IPv4 DNS，参数为设备 IPv4"
+extra_command "disconnect" "撤销本次单设备 DNS 接入"
+
+connect() (
+    [ "$#" = 1 ] || { echo "用法：/etc/init.d/adshield connect 设备IPv4"; exit 1; }
+    . /lib/functions/network.sh
+    local router device ok=0 i=0
+    network_get_ipaddr router lan && network_get_device device lan || exit 1
+    /usr/share/adshield/lan.sh check "$1" "$router" "$device" || exit 1
+    /etc/init.d/adshield running instance1 || { echo '请先启动广告卫士。'; exit 1; }
+    trap 'if [ "$ok" = 0 ]; then /etc/init.d/adshield restart; fi' EXIT
+    trap 'exit 1' HUP INT TERM
+    /etc/init.d/adshield stop || exit 1
+    ADSHIELD_CLIENT="$1" /etc/init.d/adshield start || exit 1
+    while [ "$i" -lt 20 ]; do
+        if nft get element ip adshield_trial clients "{ $1 }" >/dev/null 2>&1; then
+            ok=1
+            echo '已开启单设备试用，等待实际 DNS 查询。请在设备上访问新网址，再查看首页。'
+            echo '重启服务后自动退出，也可执行 /etc/init.d/adshield disconnect。'
+            exit 0
+        fi
+        i=$((i+1))
+        sleep 1
+    done
+    echo '接入未就绪，将撤销试用。请检查监听地址、试用设备限制和端口。' >&2
+    exit 1
+)
+
+disconnect() {
+    /etc/init.d/adshield restart
 }

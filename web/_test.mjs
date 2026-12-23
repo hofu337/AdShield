@@ -167,3 +167,16 @@ test('Transient read errors recover without replaying mutations or masking HTTP 
     await assert.rejects(run("api('rule')"),/badResponse/)
   }finally{context.fetch=previous}
 })
+
+test('Dashboard distinguishes local probes, stale history and recent client queries',()=>{
+  run(`
+    lang='zh-Hans';tr=locales[lang]
+    const live={dns:true}
+    assert.match(dnsEvidence(live,{requests:120,total:45,sampleTime:500}), /等待设备/)
+    assert.match(dnsEvidence(live,{lastLocalDNS:499,sampleTime:500}), /仅有本机/)
+    assert.match(dnsEvidence(live,{lastClientDNS:200,sampleTime:500}), /已收到设备/)
+    assert.match(dnsEvidence(live,{lastClientDNS:199,sampleTime:500}), /等待设备/)
+    assert.match(dnsEvidence(live,{lastClientDNS:501,sampleTime:500}), /等待设备/)
+    assert.match(dnsEvidence({dns:false},{lastClientDNS:500,sampleTime:500}), /失败/)
+  `)
+})

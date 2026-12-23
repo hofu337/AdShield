@@ -202,5 +202,9 @@
   "router": "Router",
   "routerHint": "De koppeling is lokaal. Koppel opnieuw na een adreswijziging. Alleen TCP 443 of 80 wordt getest.",
   "probeHint": "Test de gateway en DNS. A en AAAA zijn recordtypen. Het DNS-doel toont het transportadres.",
-  "evidenceHint": "Buren en LLDP geven aanwijzingen. Tijden gelden voor DNS-verzoeken sinds de start en bewijzen geen volledige bescherming."
+  "evidenceHint": "Buren en LLDP geven aanwijzingen. Tijden gelden voor DNS-verzoeken sinds de start en bewijzen geen volledige bescherming.",
+  "clientDNS": "DNS van client ontvangen",
+  "localDNS": "Alleen lokale DNS",
+  "waitingDNS": "Wachten op DNS van clients",
+  "clientDNSHint": "Gefilterde aanvragen in de afgelopen 5 minuten. Lokale aanvragen wijzen geen apparaat aan."
 }
