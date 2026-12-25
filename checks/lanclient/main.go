@@ -15,7 +15,7 @@ import (
 
 const router = "http://192.168.1.1:8088"
 
-var client = &http.Client{Timeout: 8 * time.Second}
+var client = &http.Client{Timeout: 48 * time.Second}
 var csrf string
 
 func must(ok bool, args ...any) {
@@ -80,7 +80,7 @@ func main() {
 	case "after":
 		query(addr, "192.168.1.55")
 	default:
-		panic("invalid phase")
+		linkTest(os.Args[1])
 	}
 	fmt.Println("PASS", os.Args[1])
 }

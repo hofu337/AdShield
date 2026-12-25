@@ -180,3 +180,14 @@ test('Dashboard distinguishes local probes, stale history and recent client quer
     assert.match(dnsEvidence({dns:false},{lastClientDNS:500,sampleTime:500}), /失败/)
   `)
 })
+test('DNS forwarding only offers eligible, confirmed changes',()=>{
+  run(`lang="zh-Hans";tr=locales[lang];link=null`)
+  assert.doesNotMatch(run('dnsPanel({})'),/data-action="applyDNS"/)
+  for (const state of ['loop','port','proxy','custom','wan','bypass','no53']){
+    assert.doesNotMatch(run('link={state:"'+state+'"};dnsPanel({})'),/data-action="applyDNS"/)
+  }
+  assert.match(run('link={state:"ready",rules:0};dnsPanel({})'),/一键修复/)
+  assert.match(run('link={state:"connected",active:true};dnsPanel({})'),/data-action="undoDNS"/)
+  assert.match(run('dnsEvidence({dns:true,gateway:"10.3.0.3:53"},{sampleTime:6,lastLocalDNS:5})'),/本机转发/)
+  run('link=null')
+})

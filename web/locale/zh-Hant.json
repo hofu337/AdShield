@@ -206,5 +206,22 @@
   "clientDNS": "已收到裝置查詢",
   "localDNS": "僅有本機查詢",
   "waitingDNS": "等待裝置 DNS 查詢",
-  "clientDNSHint": "近 5 分鐘的過濾紀錄。只有本機請求時無法確認來源裝置。"
+  "clientDNSHint": "近 5 分鐘的過濾紀錄。只有本機請求時無法確認來源裝置。",
+  "linkTitle": "DNS 接入",
+  "linkFix": "一键修复",
+  "relayDNS": "本机转发查询",
+  "linkHint": "检查 53 端口、回环监听和独立上游。设备自选 DNS、加密 DNS 或移动网络可能绕过过滤。",
+  "linkReady": "尚未接入。已找到可用的独立上游，请确认后再修复。",
+  "linkConnected": "已验证 dnsmasq 转发。查询以本机来源汇总，无法识别具体设备。",
+  "linkScope": "将在内存中备份配置并重启 dnsmasq，所有使用它的设备可能短暂无法解析。接入仅持续到服务停止或路由器重启。",
+  "linkCustom": "存在自定义 DNS 配置、多实例或待应用设置。为避免覆盖，请手动检查。",
+  "linkProxy": "检测到运行中的代理或其他 DNS 服务，已停止自动修改。",
+  "linkBypass": "请核对 DHCP 下发的 DNS 地址及设备加密 DNS 设置。",
+  "linkPort": "未检测到可用的 dnsmasq 53 端口监听。",
+  "linkUnavailable": "自动修复仅适用于标准 OpenWrt 服务。请先退出单设备试用。",
+  "linkReverted": "接入验证失败，已恢复原 DNS。",
+  "linkRestored": "已恢复原 DNS。",
+  "linkBackup": "备份失败，未修改配置。",
+  "linkFailed": "回滚未完成，请立即检查 dnsmasq 和临时配置。",
+  "linkEmpty": "订阅规则尚未载入，请到规则订阅检查更新。"
 }

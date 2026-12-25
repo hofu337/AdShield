@@ -79,7 +79,7 @@ window.addEventListener('storage',e=>{
 
 let tr={}, lang, auth, route, timer, messageTimer, ticket=0, languageTicket=0
 let search='', category='', offset=0, period='live', region='all', device='', series='dns'
-let state = {}, interval=5, probes=null, servers=''
+let state = {}, interval=5, probes=null, link=null, servers=''
 const t = key => Object.hasOwn(tr,key) ? tr[key] : key
 const n = v => Number.isFinite(v) ? v.toLocaleString(lang,{maximumFractionDigits:2}) : t('na')
 const moneyValue = v => Number.isFinite(v) ? v.toLocaleString(lang,{maximumFractionDigits:10}) : t('na')
@@ -250,7 +250,7 @@ function modal(title,html){
 dialog.onclose=()=>{dialog.innerHTML='';schedule()}
 function login(){
   hideMenu()
-  clearTimeout(timer);ticket++;auth=null;state={};probes=null;device=servers=category=search=''
+  clearTimeout(timer);ticket++;auth=null;state={};link=null;probes=null;device=servers=category=search=''
   if(dialog.open) dialog.close()
   header()
   main.innerHTML=`<article><img class="logo" src="/logo.svg" alt=""><h1>${t('brand')}</h1>
@@ -288,7 +288,7 @@ function dnsEvidence(sys,stats){
   if(!sys.dns)return pill('failed')
   const recent=ts=>ts>0&&stats.sampleTime>=ts&&stats.sampleTime-ts<=300
   const direct=recent(stats.lastClientDNS)
-  const key=direct?'clientDNS':recent(stats.lastLocalDNS)?'localDNS':'waitingDNS'
+  const key=direct?'clientDNS':recent(stats.lastLocalDNS)?(sys.gateway?'relayDNS':'localDNS'):'waitingDNS'
   return `<a class="pill ${direct?'good':''}" href="#network">${esc(t(key))}</a>`
 }
 function home({sys,stats}){
@@ -305,7 +305,7 @@ function home({sys,stats}){
         ${['black','white','subscriptions','browser'].map(k=>`<a href="#${k==='browser'?'trend':k}"><span class="row muted">${icon(k==='browser'?'language':k)}${t(k)}</span><b class="big">${n(stats[k])}</b></a>`).join('')}
       </div></article></div>
       <div class="stack">${health(sys,stats.observe)}
-      <article>${list([['lastFiltered',stamp(stats.lastClientDNS)],['lastBlocked',stamp(stats.lastClientBlock)]])}
+      <article>${list([['lastFiltered',stamp(sys.gateway?stats.lastLocalDNS:stats.lastClientDNS)],['lastBlocked',stamp(sys.gateway?stats.lastLocalBlock:stats.lastClientBlock)]])}
       <small>${esc(t('clientDNSHint'))}</small>
       ${sys.lanClient?'<p>'+esc(sys.lanClient)+' → '+esc(sys.lanBind)+'</p>':''}</article>
       <article>${list([['updated',stamp(stats.updated)],['version',esc(sys.version)]])}</article></div>
@@ -497,8 +497,20 @@ function equipment(h){
   return `<div class="split">${box('interface',table(['name','type','status','address'],ifaces))}${box('system',list([['device',netText(h.brand)],['model',netText(h.model)],['CPU',netText(h.arch)],['version',netText(h.firmware)]]))}</div>
     <article class="stack"><h2>${t('devices')}</h2><small>${t('evidenceHint')}</small>${table(['IP','interface','type','source','status','DNS','lastFiltered','lastBlocked'],rows)}</article>`
 }
+function dnsPanel(sys){
+  const x=link
+  const path=[(x?.families||[]).join(' + '), 'dnsmasq :53', (x?.targets||[]).join(' / '), x?.upstream].filter(Boolean).map(esc).join(' → ')
+  const keys={unavailable:'unconfirmed',standalone:'linkUnavailable',custom:'linkCustom',proxy:'linkProxy',bypass:'linkBypass',port:'port_conflict',no53:'linkPort',loop:'loop',wan:'upstream_failed',ready:'linkReady',connected:'linkConnected',broken:'dns_failed',changed:'conflict',reverted:'linkReverted',restored:'linkRestored',inactive:'notEnabled',backup:'linkBackup',restoreFailed:'linkFailed'}
+  const action=x?.active?btn('undoDNS','rollback','danger'):x?.state==='ready'?btn('applyDNS','linkFix','primary'):''
+  return `<article class="stack"><div class="between"><h2>${t('linkTitle')}</h2><span class="row">${btn('checkDNS','test')}${action}</span></div>
+    <small>${esc(t('linkHint'))}</small>
+    ${x?`<strong>${esc(t(keys[x.state]||'unconfirmed'))}</strong>
+    <small>${path}</small>${x.active?'<small>/var/run/adshield-link/dhcp.before · '+esc(t('linkScope'))+'</small>':''}`:(sys.gateway?'<small>'+esc(sys.gateway)+'</small>':'')}
+    ${x?.rules!=null?`<a href="#subscriptions">${t('subscriptions')} · ${t('count')} ${n(x.rules)}</a>${!x.rules?'<small>'+esc(t('linkEmpty'))+'</small>':''}`:''}
+    </article>`
+}
 function network({sys,routers=[],hardware={}}){
-  return page()+`<div class="stack"><form class="stack" id="diagnose">
+  return page()+`<div class="stack">${dnsPanel(sys)}<form class="stack" id="diagnose">
     <article class="stack"><div class="between"><h2>IPv4 · IPv6 ${probes?.at?' · '+stamp(probes.at):''}</h2>${submit('test')}</div>
     <small>${t('probeHint')}</small>${errBox}
     <details><summary>${t('servers')}</summary>${multi('servers','DNS',servers,'placeholder="IP:port"')}</details></article>
@@ -821,6 +833,23 @@ async function click(action,id,el){
   }
   if(!auth)return
   switch(action){
+    case 'checkDNS':case 'applyDNS':case 'undoDNS':{
+      const owner=auth
+      const command={checkDNS:'check',applyDNS:'apply',undoDNS:'undo'}[action]
+      const args={action:command}
+      if(command!=='check'){
+        if(!link?.token)return
+        if(!confirmAction(command==='apply'?'linkFix':'rollback',t('linkScope')+'\n'+(link.targets||[]).join(' / ')+' → '+link.upstream))return
+        args.confirm=true
+        args.token=link.token
+      }
+      const result=await api('dnsLink',args)
+      if(owner!==auth)return
+      link=result
+      if(command!=='check')probes=null
+      if(route==='network')return refresh()
+      return
+    }
     case 'logout': await api('logout');return signout()
     case 'close':return dialog.close()
     case 'newRouter':return routerDialog()

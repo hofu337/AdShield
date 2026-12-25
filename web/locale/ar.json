@@ -206,5 +206,22 @@
   "clientDNS": "تم استلام طلبات الأجهزة",
   "localDNS": "طلبات محلية فقط",
   "waitingDNS": "بانتظار طلبات DNS من الأجهزة",
-  "clientDNSHint": "طلبات تمت تصفيتها خلال آخر 5 دقائق. لا يمكن تحديد الجهاز من الطلبات المحلية."
+  "clientDNSHint": "طلبات تمت تصفيتها خلال آخر 5 دقائق. لا يمكن تحديد الجهاز من الطلبات المحلية.",
+  "linkTitle": "إعادة توجيه DNS",
+  "linkFix": "إصلاح DNS",
+  "relayDNS": "Queries via local resolver",
+  "linkHint": "Check port 53, loopback listeners and WAN DNS. Clients using other resolvers may bypass filtering.",
+  "linkReady": "Forwarding is off. A separate upstream is available.",
+  "linkConnected": "Verified forwarding through dnsmasq. Local queries do not identify individual devices.",
+  "linkScope": "Back up settings in RAM and restart dnsmasq. All clients using it may briefly lose DNS. The change ends on service stop or reboot.",
+  "linkCustom": "Custom DNS settings or multiple instances. Check manually.",
+  "linkProxy": "A DNS or proxy service is active. Automatic changes disabled.",
+  "linkBypass": "Check DHCP DNS overrides and encrypted DNS.",
+  "linkPort": "No suitable dnsmasq listener on port 53.",
+  "linkUnavailable": "Automatic repair requires the standard OpenWrt service without a single-client trial.",
+  "linkReverted": "Verification failed. Previous DNS restored.",
+  "linkRestored": "DNS restored.",
+  "linkBackup": "Backup failed. No change.",
+  "linkFailed": "Rollback incomplete. Check dnsmasq immediately.",
+  "linkEmpty": "No subscription rules loaded. Check feed status and update."
 }

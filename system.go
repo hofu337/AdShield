@@ -117,7 +117,11 @@ func (a *app) system() object {
 		}
 	}
 	s := c.Settings
-	return object{"cpu": cpu, "memory": percent, "ramMB": ram, "diskMB": disk, "uptime": up, "started": a.started.Unix(), "os": osName(), "arch": runtime.GOARCH, "version": version, "network": network(), "dns": a.e.Running(), "ai": ai, "web": s.Web, "dnsAddr": s.DNS, "lanClient": a.lanClient, "lanBind": a.lanBind, "upstream": s.Upstream, "mode": s.Mode, "service": a.service, "refresh": s.Refresh, "trial": s.Trial, "logLimit": s.Limit, "autoStart": auto}
+	gateway := ""
+	if a.e.Gateway != nil {
+		gateway = a.e.Gateway()
+	}
+	return object{"gateway": gateway, "cpu": cpu, "memory": percent, "ramMB": ram, "diskMB": disk, "uptime": up, "started": a.started.Unix(), "os": osName(), "arch": runtime.GOARCH, "version": version, "network": network(), "dns": a.e.Running(), "ai": ai, "web": s.Web, "dnsAddr": s.DNS, "lanClient": a.lanClient, "lanBind": a.lanBind, "upstream": s.Upstream, "mode": s.Mode, "service": a.service, "refresh": s.Refresh, "trial": s.Trial, "logLimit": s.Limit, "autoStart": auto}
 }
 func probe(server string, timeout time.Duration) bool {
 	q := new(dns.Msg).SetQuestion("example.com.", dns.TypeA)
@@ -147,6 +151,10 @@ func (a *app) diagnose(b []byte) (any, error) {
 	a.mu.Lock()
 	s := a.cfg.Settings
 	a.mu.Unlock()
+	managed := a.e.Gateway != nil && a.e.Gateway() != ""
+	if managed {
+		s.Upstream = a.e.Gateway()
+	}
 	servers := []string{a.actual.DNS, s.Upstream}
 	seen := map[string]bool{a.actual.DNS: true, s.Upstream: true}
 	for _, v := range req.Servers {
@@ -168,8 +176,20 @@ func (a *app) diagnose(b []byte) (any, error) {
 	v6 := familyInfo(ports, string(resolv), proc("net/ipv6_route"), true)
 	results := make([]object, len(servers))
 	var wg sync.WaitGroup
-	wg.Go(func() { a.testFamily(&v4, dns.TypeA) })
-	wg.Go(func() { a.testFamily(&v6, dns.TypeAAAA) })
+	wg.Go(func() {
+		if managed {
+			a.measureFamily(&v4, dns.TypeA, a.actual.DNS)
+		} else {
+			a.testFamily(&v4, dns.TypeA)
+		}
+	})
+	wg.Go(func() {
+		if managed {
+			a.measureFamily(&v6, dns.TypeAAAA, a.actual.DNS)
+		} else {
+			a.testFamily(&v6, dns.TypeAAAA)
+		}
+	})
 	for i, server := range servers {
 		wg.Add(1)
 		go func() {

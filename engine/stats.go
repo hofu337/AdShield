@@ -146,6 +146,7 @@ func (e *Engine) logsLocked(r request) []entry {
 	}
 	return rows
 }
+func (e *Engine) LoadedDomains() int { return e.live.Load().uniqueDomains }
 func (e *Engine) summary() any {
 	p := e.live.Load()
 	e.mu.Lock()
@@ -159,7 +160,7 @@ func (e *Engine) summary() any {
 		today = 0
 	}
 	ips := []string{}
-	var direct, localOnly, blocked int64
+	var direct, localOnly, blocked, localBlock int64
 	for ip, history := range e.history {
 		if ip != "" {
 			addr, err := netip.ParseAddr(ip)
@@ -168,13 +169,14 @@ func (e *Engine) summary() any {
 				blocked = max(blocked, history.activity.Blocked)
 			} else {
 				localOnly = max(localOnly, history.activity.Filtered)
+				localBlock = max(localBlock, history.activity.Blocked)
 			}
 			ips = append(ips, ip)
 		}
 	}
 	slices.Sort(ips)
 	return map[string]any{
-		"lastClientDNS": direct, "lastLocalDNS": localOnly, "lastClientBlock": blocked, "sampleTime": time.Now().Unix(),
+		"lastClientDNS": direct, "lastLocalDNS": localOnly, "lastLocalBlock": localBlock, "lastClientBlock": blocked, "sampleTime": time.Now().Unix(),
 		"total": e.stats.Total, "requests": e.stats.Requests, "today": today, "browser": e.stats.Browser, "black": len(p.Black), "white": len(p.White), "subscriptions": len(p.Feeds), "updated": p.Updated, "devices": ips, "pauses": e.activePauses(time.Now().Unix()), "observe": b}
 }
 func region(n string) string {

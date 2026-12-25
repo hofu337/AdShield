@@ -5,18 +5,23 @@ USE_PROCD=1
 
 start_service() {
     . /lib/functions/network.sh
-    local bind_ip device client="${ADSHIELD_CLIENT:-}"
+    local loop=127.0.0.1 v6 bind_ip device client="${ADSHIELD_CLIENT:-}"
     network_get_ipaddr bind_ip lan || bind_ip=127.0.0.1
     case "$bind_ip" in
       10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*) ;;
       *) bind_ip=127.0.0.1 ;;
     esac
+    if [ "$bind_ip" = 127.0.0.1 ] && network_get_ipaddr6 v6 lan; then
+        case "$v6" in
+          fc*:*|fd*:*) bind_ip="[$v6]"; loop="[::1]" ;;
+        esac
+    fi
     # Never fall back to root when the package account could not be provisioned.
     [ -d /etc/adshield ] && [ ! -L /etc/adshield ] || return 1
     awk -F: '$1=="adshield" && $3>0 && $4>0 {safe=1} END{exit !safe}' /etc/passwd || return 1
     procd_open_instance instance1
     procd_set_param command /usr/sbin/adshield -service -data /etc/adshield \
-        -web "$bind_ip:8088" -dns 127.0.0.1:5354 -upstream 127.0.0.1:53
+        -web "$bind_ip:8088" -dns "$loop:5354" -upstream "$loop:53"
     if [ -n "$client" ] && network_get_device device lan; then
         procd_append_param command -lan-bind "$bind_ip:5354" -lan-client "$client"
     else
@@ -28,6 +33,14 @@ start_service() {
     procd_set_param stdout 1
     procd_set_param stderr 1
     procd_close_instance
+    if [ -z "$client" ]; then
+        procd_open_instance dnslink
+        procd_set_param command /usr/sbin/adshield -dns-guard
+        procd_set_param respawn 20 2 5
+        procd_set_param term_timeout 20
+        procd_set_param stderr 1
+        procd_close_instance
+    fi
     if [ -n "$client" ]; then
         procd_open_instance dnswatch
         procd_set_param command /usr/share/adshield/lan.sh watch "$client" "$bind_ip" "$device"

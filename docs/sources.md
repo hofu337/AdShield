@@ -1,4 +1,4 @@
-# AdShield v0.1.0-r8 的上游来源与复验材料
+# AdShield v0.1.0-r9 的上游来源与复验材料
 
 [主项目](../README.md) 使用 [MIT 许可证](../LICENSE)，版权归 AdShield contributors。下列第三方代码保留各自的许可与署名。固件、SDK、测试镜像和在线规则仅列明来源与校验依据，安装包不含这些归档。判断兼容性请查看[验证报告](compatibility.md)和[设备状态](targets.md)。
 
@@ -43,7 +43,7 @@
 
 本仓库的[识别标签](../policies/recognition.json)和 [AI 批量参数](../policies/ai.json)为两个独立的数据文件，初始修订均为 1。[策略加载器](../policy.go)使用[内置公钥](../packaging/openwrt/adshield-r4.pem)核对签名、通道和字段。AI 连接由用户选配，策略文件不含第三方模型权重或 API 密钥。
 
-[SSH 安装器](../install.sh)从 [AdShield Releases](https://github.com/hofu337/AdShield/releases) 选择与活动包管理器和完整包架构匹配的附件，核对 GitHub 摘要、[发布清单](../SHA256SUMS)及下载文件。r5、r6、r7、r8 的 OpenWrt APK 另验包签名。r2、r3 的历史未签名 APK 仅供相应旧版升级失败后恢复已校验的原包。
+[SSH 安装器](../install.sh)从 [AdShield Releases](https://github.com/hofu337/AdShield/releases) 选择与活动包管理器和完整包架构匹配的附件，核对 GitHub 摘要、[发布清单](../SHA256SUMS)及下载文件。r5、r6、r7、r8、r9 的 OpenWrt APK 另验包签名。r2、r3 的历史未签名 APK 仅供相应旧版升级失败后恢复已校验的原包。
 
 ## 构建与隔离测试使用的固件
 
@@ -88,3 +88,7 @@ r7 旁路服务的隔离部署测试使用以下 Debian 官方镜像。均核对
 |---|---|---|
 | [Debian 12](https://cloud.debian.org/images/cloud/bookworm/latest/) | debian-12-nocloud-arm64.qcow2 | `6282dfac75b4bc80d3946de85e4fdcb401a26d620040a92feec5deab05507b95` |
 | [Debian 13](https://cloud.debian.org/images/cloud/trixie/latest/) | debian-13-nocloud-amd64.qcow2 | `f0f0feb398f6af34a3e14396a4a81b89c3a2de2561ad3cb7df01d824529efe5f` |
+
+## AdMask 审核
+
+核对了 [ilxp/admask-openwrt 固定提交](https://github.com/ilxp/admask-openwrt/tree/258dd5505c373d3468f5405358645c1039535e60) 的 README、Makefile、启动脚本及安装内容。README 声明 MIT。启动脚本的 DNS 部分用于内部域名映射，架构选择用于安装预编译代理。仓库未提供可抽取的 Go 或 Rust DNS 过滤核心源文件。未引入其二进制、证书或透明代理规则。本次继续复用项目既有 miekg/dns、策略引擎、白名单与 OpenWrt 的 dnsmasq 和 procd。

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0-r8"
+const version = "0.1.0-r9"
 
 type object = map[string]any
 type settings struct {
@@ -235,6 +235,9 @@ func (a *app) configure(op string, b []byte) error {
 		}
 	}
 	s := next.Settings
+	if a.e.Gateway != nil && (a.e.Gateway() != "" || s.Upstream == "[::1]:5354" || s.Upstream == "127.0.0.1:5354") {
+		return conflict
+	}
 	if a.lanBind != "" && (s.DNS != a.actual.DNS || s.Upstream != a.actual.Upstream ||
 		s.Trial != "" && s.Trial != a.lanClient || s.Web == a.lanBind) {
 		return conflict

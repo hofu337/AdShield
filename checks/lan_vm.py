@@ -84,6 +84,34 @@ class Guest:
             self.proc.wait()
 
 
+def dns_link(router, client):
+    # This second guest is both a LAN client and an isolated authoritative
+    # test fixture. No query is sent to a public DNS server.
+    client.run('ip -6 addr add fd42:5::22/64 dev br-lan && sleep 2 && '
+               '/etc/init.d/dnsmasq stop && sleep 2 && ! pidof dnsmasq && '
+               'dnsmasq -C /dev/null -R -h --bind-interfaces --listen-address=192.168.1.22,fd42:5::22 '
+               '--address=/example.org/93.184.216.34 --address=/example.org/2606:2800:220:1::1 '
+               '--address=/example.com/93.184.216.34 --address=/example.com/2606:2800:220:1::1 --local-ttl=30')
+    router.run('ip -6 addr add fd42:5::1/64 dev br-lan && '
+               'echo nameserver 192.168.1.22 >/tmp/resolv.conf.d/resolv.conf.auto && '
+               '/etc/init.d/dnsmasq restart && sleep 6 && nslookup example.com 192.168.1.22')
+    client.run('/tmp/probe linkBefore')
+    router.run("uci add_list dhcp.@dnsmasq[0].server=127.0.0.1#5453")
+    client.run('/tmp/probe linkProxy')
+    router.run('uci revert dhcp')
+    client.run('/tmp/probe linkApply')
+    router.run('cat /tmp/dnsmasq.*/90-adshield.conf && cmp /etc/config/dhcp /var/run/adshield-link/dhcp.before && sha256sum -c config.sha')
+    client.run('/tmp/probe linkUndo')
+    router.run('test ! -f /var/run/adshield-link/upstream && sha256sum -c config.sha')
+    if '--loss' in sys.argv:
+        router.run('echo nameserver fd42:5::22 >/tmp/resolv.conf.d/resolv.conf.auto && sleep 3')
+        client.run('/tmp/probe linkApply')
+        router.run('echo nameserver 192.168.1.22 >/tmp/resolv.conf.d/resolv.conf.auto && sleep 15')
+        router.run('test ! -f /var/run/adshield-link/upstream && sha256sum -c config.sha && nslookup example.com 127.0.0.1')
+        print('PASS upstream change triggered recovery')
+    print('PASS isolated dnsmasq pair')
+
+
 def exercise(tmp, package):
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     if digest + '  ' + package.name not in (ROOT / 'SHA256SUMS').read_text().splitlines():
@@ -118,6 +146,8 @@ def exercise(tmp, package):
                        '/etc/config/firewall > config.sha')
             router.run('apk --no-network --keys-dir /tmp/keys add ./current.apk' if apk else
                        'opkg install ./current.ipk')
+            if '--dns-link' in sys.argv:
+                return dns_link(router, client)
             router.run('echo "192.168.1.55 ads.lan" >> /etc/hosts; kill -HUP $(pidof dnsmasq); '
                        'sleep 6; nslookup ads.lan 127.0.0.1')
             client.run('/tmp/probe before')

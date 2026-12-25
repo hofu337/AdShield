@@ -44,6 +44,19 @@ func (e *Engine) StartClient(bind, source string) error {
 	}), false)
 }
 
+// StartPeer adds the opposite loopback family only after the primary socket.
+func (e *Engine) StartPeer() error {
+	if !e.Running() || len(e.servers) != 2 {
+		return invalid
+	}
+	addr := e.servers[0].PacketConn.LocalAddr().String()
+	peer := map[string]string{"127.0.0.1:5354": "[::1]:5354", "[::1]:5354": "127.0.0.1:5354"}[addr]
+	if peer == "" || peer == e.upstream.Load().(string) {
+		return invalid
+	}
+	return e.serveAt(peer, e, false)
+}
+
 func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error {
 	tcp, err := net.Listen("tcp", listen)
 	if err != nil {
@@ -112,6 +125,35 @@ func blocked(q *dns.Msg) *dns.Msg {
 // verify the complete question before restoring the client ID.
 func (e *Engine) forward(q *dns.Msg, tcp bool) *dns.Msg {
 	addr := e.upstream.Load().(string)
+	if e.Gateway != nil {
+		if wan := e.Gateway(); wan != "" {
+			addr = wan
+		}
+	}
+	// Bound recursive fan-out even when an administrator manually points
+	// dnsmasq at a listener whose upstream is still dnsmasq.
+	if addr == "127.0.0.1:53" || addr == "[::1]:53" || e.Gateway != nil {
+		key := q.Question[0]
+		key.Name = strings.ToLower(key.Name)
+		e.flightMu.Lock()
+		if e.flights == nil {
+			e.flights = make(map[dns.Question]int)
+		}
+		if e.flights[key] >= 4 {
+			e.flightMu.Unlock()
+			return nil
+		}
+		e.flights[key]++
+		e.flightMu.Unlock()
+		defer func() {
+			e.flightMu.Lock()
+			e.flights[key]--
+			if e.flights[key] == 0 {
+				delete(e.flights, key)
+			}
+			e.flightMu.Unlock()
+		}()
+	}
 	ctx, cancel := context.WithTimeout(e.ctx, 4*time.Second)
 	defer cancel()
 	copyQ := q.Copy()
@@ -210,6 +252,19 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		defer func() { <-e.slots }()
 	default:
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeServerFailure))
+		return
+	}
+	// A fresh nonce proves the path through dnsmasq without polluting counters.
+	if e.Gateway != nil && client.Addr().IsLoopback() && q.Question[0].Qtype == dns.TypeTXT &&
+		strings.HasSuffix(strings.ToLower(q.Question[0].Name), ".adshield-check.example.com.") {
+		mode := "local"
+		if e.Gateway() != "" {
+			mode = "wan"
+		}
+		m := new(dns.Msg).SetReply(q)
+		m.RecursionAvailable = true
+		m.Answer = []dns.RR{&dns.TXT{Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET}, Txt: []string{"adshield-" + mode}}}
+		_ = w.WriteMsg(m)
 		return
 	}
 	name := host(q.Question[0].Name)

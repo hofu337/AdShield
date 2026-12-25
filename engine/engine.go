@@ -35,6 +35,11 @@ type Engine struct {
 	probeMu  sync.Mutex
 	probe    atomic.Pointer[diagnosticRequest]
 	upstream atomic.Value
+	// Installed once before starting listeners. Only the OpenWrt supervisor
+	// can publish an independent, prevalidated WAN resolver.
+	Gateway  func() string
+	flightMu sync.Mutex
+	flights  map[dns.Question]int
 	trial    atomic.Value
 	advisor  atomic.Value
 	pauses   atomic.Pointer[map[string]int64]

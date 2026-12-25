@@ -319,6 +319,9 @@ fetch_package() {
     if [ "$ver" = 0.1.0-r8 ]; then
         verify_sha "$WORK/sums" c321bab81949a5386d1b50a24c12bf7eb13bc4d170dc1dc346a664075e310fd0
     fi
+    if [ "$ver" = 0.1.0-r9 ]; then
+        verify_sha "$WORK/sums" fec67fb47f1c2e41632bfae92e2fb88fdcbffa8b8a5c8a2e48d4f5d46a5db91c
+    fi
     verify_sha "$WORK/sums" "${mh#sha256:}"
     sum=$(awk -v name="$pkg" 'NF==2 && $2==name {count++;v=$1} END{if(count==1) print v}' "$WORK/sums")
     [ -n "$sum" ] && [ "sha256:$sum" = "$ph" ] || die '安装包摘要缺失、重复或与 GitHub 记录不一致。'
@@ -429,7 +432,7 @@ return view.extend({
                 E('span', {}, '　开机启动 · ' + label(info.enabled, '已启用', '已禁用'))
             ]),
             E('p', {}, '服务状态由系统启动管理接口提供。无法读取时，请在 SSH 中运行 /etc/init.d/adshield status。'),
-            E('p', {}, '默认 DNS 监听 127.0.0.1:5354。仅发往该端口的查询经过过滤，原有 53 端口继续工作。'),
+            E('p', {}, '先到网络检测检查 DNS 接入。管理员确认后可临时接入 dnsmasq，53 端口保留，5354 负责过滤。'),
             E('p', {}, '在独立控制台管理黑白名单、订阅、拦截日志与密码。默认 HTTP 仅供可信局域网使用，请在首次登录后改密。'),
             url ? E('a', { href: url, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
                 style: 'display:inline-block;padding:9px 14px;border-radius:6px;background:#08764e;color:#fff;text-decoration:none' },
@@ -561,20 +564,28 @@ running() {
     service_pid >/dev/null
 }
 stop_service() {
-    local previous tries=0
+    local previous guard tries=0
     # procd can drop the instance before SIGTERM finishes flushing DNS state.
     # Keep the original PID until the process exits, even if ubus loses it.
     previous=$(service_pid) || previous=''
-    if [ ! -x "$INIT" ]; then [ -z "$previous" ]; return; fi
+    guard=$(ubus call service list '{"name":"adshield"}' 2>/dev/null |
+        jsonfilter -q -e '@.adshield.instances.dnslink.pid' 2>/dev/null) || guard=''
+    case "$guard" in ''|*[!0-9]*) guard='' ;; esac
+    if [ ! -x "$INIT" ]; then [ -z "$previous$guard" ]; return; fi
     "$INIT" stop >/dev/null 2>&1 || return 1
-    while { [ -n "$previous" ] && [ -d "/proc/$previous" ]; } || running; do
-        if [ "$tries" -ge 12 ]; then
+    while { [ -n "$previous" ] && [ -d "/proc/$previous" ]; } ||
+          { [ -n "$guard" ] && [ -d "/proc/$guard" ]; } || running; do
+        if [ "$tries" -ge 22 ]; then
             warn '广告卫士仍在运行，无法安全替换程序或配置。'
             return 1
         fi
         sleep 1
         tries=$((tries + 1))
     done
+    if [ -f /var/run/adshield-link/session ]; then
+        warn 'DNS 接入还未撤销，请检查 dnsmasq 后再操作。'
+        return 1
+    fi
     return 0
 }
 healthy() {

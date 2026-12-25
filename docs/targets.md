@@ -9,7 +9,7 @@
 
 ✅ 仅限有真机安装与运行证据的型号。🟡 包含仅有厂商资料、编译、离线装包或虚拟机记录的型号。❌ 需要明确的不兼容证据。设备清单涵盖候选型号，安装前请核对硬件修订和固件。
 
-[v0.1.0-r8 下载页](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r8) · [升级、保留配置卸载与回滚](install.md) · [型号与包架构对照](targets.md) · [验证记录](compatibility.md)
+[v0.1.0-r9 下载页](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r9) · [升级、保留配置卸载与回滚](install.md) · [型号与包架构对照](targets.md) · [验证记录](compatibility.md)
 
 <a name="openwrt"></a>
 
@@ -48,18 +48,18 @@
 
 在路由器执行 [SSH 预检](install.md)，核对固件、libc、包管理器、架构和可用资源。首次安装至少需要 48 MiB 可用内存、`/usr` 16 MiB、`/etc` 2 MiB、`/tmp` 8 MiB 可用空间，升级和备份另计。小闪存机型常需扩容。预检失败时停止安装。
 
-iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明](istore.md)上传同一行的 `.run`。它在本机选择随包提供的 IPK 或 OpenWrt APK。其他固件使用 SSH 或按[安装指南](install.md)离线安装。请校验 [SHA-256](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/SHA256SUMS)。
+iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明](istore.md)上传同一行的 `.run`。它在本机选择随包提供的 IPK 或 OpenWrt APK。其他固件使用 SSH 或按[安装指南](install.md)离线安装。请校验 [SHA-256](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/SHA256SUMS)。
 
 | CPU | 固件包架构 | opkg | apk-tools 3 | iStore 本地上传 |
 |---|---|---|---|---|
-| ARM64 | <a name="pkg-aarch64_cortex-a53"></a>`aarch64_cortex-a53` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_aarch64_cortex-a53.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-aarch64_cortex-a53-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-aarch64_cortex-a53.run) |
-| ARM64 | <a name="pkg-aarch64_cortex-a72"></a>`aarch64_cortex-a72` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_aarch64_cortex-a72.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-aarch64_cortex-a72-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-aarch64_cortex-a72.run) |
-| ARM64 | <a name="pkg-aarch64_cortex-a76"></a>`aarch64_cortex-a76` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_aarch64_cortex-a76.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-aarch64_cortex-a76-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-aarch64_cortex-a76.run) |
-| ARM64 | <a name="pkg-aarch64_generic"></a>`aarch64_generic` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_aarch64_generic.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-aarch64_generic-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-aarch64_generic.run) |
-| ARMv7 | <a name="pkg-arm_cortex-a15_neon-vfpv4"></a>`arm_cortex-a15_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_arm_cortex-a15_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-arm_cortex-a15_neon-vfpv4-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-arm_cortex-a15_neon-vfpv4.run) |
-| ARMv7 | <a name="pkg-arm_cortex-a7_neon-vfpv4"></a>`arm_cortex-a7_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_arm_cortex-a7_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-arm_cortex-a7_neon-vfpv4-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-arm_cortex-a7_neon-vfpv4.run) |
-| MIPS 大端 | <a name="pkg-mips_24kc"></a>`mips_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_mips_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-mips_24kc-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-mips_24kc.run) |
-| MIPS 小端 | <a name="pkg-mipsel_24kc"></a>`mipsel_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_mipsel_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-mipsel_24kc-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-mipsel_24kc.run) |
+| ARM64 | <a name="pkg-aarch64_cortex-a53"></a>`aarch64_cortex-a53` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_cortex-a53.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_cortex-a53-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_cortex-a53.run) |
+| ARM64 | <a name="pkg-aarch64_cortex-a72"></a>`aarch64_cortex-a72` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_cortex-a72.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_cortex-a72-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_cortex-a72.run) |
+| ARM64 | <a name="pkg-aarch64_cortex-a76"></a>`aarch64_cortex-a76` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_cortex-a76.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_cortex-a76-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_cortex-a76.run) |
+| ARM64 | <a name="pkg-aarch64_generic"></a>`aarch64_generic` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_generic.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_generic-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_generic.run) |
+| ARMv7 | <a name="pkg-arm_cortex-a15_neon-vfpv4"></a>`arm_cortex-a15_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_arm_cortex-a15_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-arm_cortex-a15_neon-vfpv4-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-arm_cortex-a15_neon-vfpv4.run) |
+| ARMv7 | <a name="pkg-arm_cortex-a7_neon-vfpv4"></a>`arm_cortex-a7_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_arm_cortex-a7_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-arm_cortex-a7_neon-vfpv4-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-arm_cortex-a7_neon-vfpv4.run) |
+| MIPS 大端 | <a name="pkg-mips_24kc"></a>`mips_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_mips_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-mips_24kc-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-mips_24kc.run) |
+| MIPS 小端 | <a name="pkg-mipsel_24kc"></a>`mipsel_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_mipsel_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-mipsel_24kc-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-mipsel_24kc.run) |
 
 ### 设备审核
 
@@ -1174,7 +1174,7 @@ iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明]
 
 | CPU | 固件包架构 | opkg | apk-tools 3 | iStore 本地上传 |
 |---|---|---|---|---|
-| x86_64 | <a name="pkg-x86_64"></a>`x86_64` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield_0.1.0-r8_x86_64.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-x86_64-0.1.0-r8.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-istore-0.1.0-r8-x86_64.run) |
+| x86_64 | <a name="pkg-x86_64"></a>`x86_64` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_x86_64.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-x86_64-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-x86_64.run) |
 
 ### 1035–1057　x86_64 · 23 个型号
 
@@ -1214,7 +1214,7 @@ iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明]
 
 ### 独立 Linux 旁路下载
 
-按外部 Linux 主机或虚拟机的架构选择 tar.gz，使用 systemd 管理。[x86_64](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-ikuai-external-0.1.0-r8-x86_64.tar.gz) · [aarch64](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r8/adshield-ikuai-external-0.1.0-r8-aarch64.tar.gz) · [隔离运行记录](compatibility.md)
+按外部 Linux 主机或虚拟机的架构选择 tar.gz，使用 systemd 管理。[x86_64](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-ikuai-external-0.1.0-r9-x86_64.tar.gz) · [aarch64](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-ikuai-external-0.1.0-r9-aarch64.tar.gz) · [隔离运行记录](compatibility.md)
 
 根据[旁路指南](ikuai.md)校验并解包。在旁路主机的归档目录内运行以下命令，将两个示例地址依次换成旁路主机私网 IP 和独立上游 DNS。
 

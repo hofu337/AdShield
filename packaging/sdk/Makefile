@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=adshield
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=5
+PKG_RELEASE:=9
 PKG_MAINTAINER:=AdShield contributors
 PKG_LICENSE:=MIT
 ADSHIELD_SRC?=$(realpath $(TOPDIR)/package/adshield/source)

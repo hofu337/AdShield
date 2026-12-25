@@ -206,5 +206,22 @@
   "clientDNS": "DNS perangkat diterima",
   "localDNS": "DNS lokal saja",
   "waitingDNS": "Menunggu DNS perangkat",
-  "clientDNSHint": "Kueri yang difilter dalam 5 menit terakhir. Kueri lokal tidak dapat mengidentifikasi perangkat."
+  "clientDNSHint": "Kueri yang difilter dalam 5 menit terakhir. Kueri lokal tidak dapat mengidentifikasi perangkat.",
+  "linkTitle": "Penerusan DNS",
+  "linkFix": "Perbaiki DNS",
+  "relayDNS": "Queries via local resolver",
+  "linkHint": "Check port 53, loopback listeners and WAN DNS. Clients using other resolvers may bypass filtering.",
+  "linkReady": "Forwarding is off. A separate upstream is available.",
+  "linkConnected": "Verified forwarding through dnsmasq. Local queries do not identify individual devices.",
+  "linkScope": "Back up settings in RAM and restart dnsmasq. All clients using it may briefly lose DNS. The change ends on service stop or reboot.",
+  "linkCustom": "Custom DNS settings or multiple instances. Check manually.",
+  "linkProxy": "A DNS or proxy service is active. Automatic changes disabled.",
+  "linkBypass": "Check DHCP DNS overrides and encrypted DNS.",
+  "linkPort": "No suitable dnsmasq listener on port 53.",
+  "linkUnavailable": "Automatic repair requires the standard OpenWrt service without a single-client trial.",
+  "linkReverted": "Verification failed. Previous DNS restored.",
+  "linkRestored": "DNS restored.",
+  "linkBackup": "Backup failed. No change.",
+  "linkFailed": "Rollback incomplete. Check dnsmasq immediately.",
+  "linkEmpty": "No subscription rules loaded. Check feed status and update."
 }

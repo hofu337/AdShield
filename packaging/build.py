@@ -15,7 +15,7 @@ import tempfile
 
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
-VER = '0.1.0-r8'
+VER = '0.1.0-r9'
 EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH', '1797379200'))
 # OpenWrt arch string -> GOARCH. Never set "all" for machine code.
 TARGETS = {
