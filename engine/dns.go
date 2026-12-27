@@ -57,6 +57,11 @@ func (e *Engine) StartPeer() error {
 	return e.serveAt(peer, e, false)
 }
 
+// ListenerLost signals a supervised restart only after a successfully
+// activated socket exits. Optional listeners that failed to bind do not
+// trigger a restart loop.
+func (e *Engine) ListenerLost() <-chan struct{} { return e.listenerLost }
+
 func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error {
 	tcp, err := net.Listen("tcp", listen)
 	if err != nil {
@@ -73,7 +78,9 @@ func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error
 	}
 	for _, srv := range servers {
 		started := make(chan error, 2)
+		var activated atomic.Bool
 		srv.NotifyStartedFunc = func() {
+			activated.Store(true)
 			if primary {
 				e.serving.Add(1)
 			}
@@ -87,7 +94,13 @@ func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error
 				e.Log("error", "dns "+srv.Net+" listener stopped")
 			}
 			started <- err
-			if primary {
+			if activated.Load() && e.ctx.Err() == nil {
+				select {
+				case e.listenerLost <- struct{}{}:
+				default:
+				}
+			}
+			if primary && activated.Load() {
 				e.serving.Add(-1)
 			}
 		}()

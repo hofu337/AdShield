@@ -514,6 +514,9 @@ func run() (int, error) {
 			return 1, err
 		}
 	case <-sig:
+	case <-a.e.ListenerLost():
+		log.Print("DNS listener stopped unexpectedly, requesting supervisor restart")
+		code = 75
 	case <-a.restart:
 		code = 75
 	}
