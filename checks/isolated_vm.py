@@ -86,6 +86,12 @@ def exercise(proc, args, pkg, old):
     check('sleep 6; /etc/init.d/adshield enabled && /etc/init.d/adshield status && adshield -version')
     check('id adshield && /etc/init.d/adshield running instance1 && /etc/init.d/adshield running dnslink && sha256sum -c net.sha')
     check('wget -qO /tmp/landing http://127.0.0.1:8088/ && grep -qi html /tmp/landing')
+    # Only the disposable NIC-less guest receives these commands. Select the
+    # nonprivileged DNS instance explicitly, never its separate root guard.
+    check("""main_pid() { ubus call service list '{"name":"adshield"}' | jsonfilter -e '@.adshield.instances.instance1.pid'; }""")
+    check('before=$(main_pid) && test -n "$before" && test "$(readlink /proc/$before/exe)" = /usr/sbin/adshield && kill -9 "$before"')
+    check('sleep 9; after=$(main_pid) && test -n "$after" && test "$before" != "$after" && /etc/init.d/adshield running dnslink')
+    check('wget -qO- http://127.0.0.1:8088/ | grep -qi html && sha256sum -c net.sha && echo PASS procd respawn')
     check('/tmp/guest -confirm-isolated', 150)
     check('sha256sum /etc/adshield/admin.json /etc/adshield/secret.key >state.sha')
     check('/etc/init.d/adshield restart && sleep 4 && /etc/init.d/adshield status && sha256sum -c state.sha')
