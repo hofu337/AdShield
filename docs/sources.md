@@ -1,4 +1,4 @@
-# AdShield v0.1.0-r9 的上游来源与复验材料
+# AdShield 0.2.0 的上游来源与复验材料
 
 [主项目](../README.md) 使用 [MIT 许可证](../LICENSE)，版权归 AdShield contributors。下列第三方代码保留各自的许可与署名。固件、SDK、测试镜像和在线规则仅列明来源与校验依据，安装包不含这些归档。判断兼容性请查看[验证报告](compatibility.md)和[设备状态](targets.md)。
 
@@ -13,6 +13,11 @@
 - 从上游 `src/main.cpp` 移植 40 位 FNV-1a、分桶和二分查找。[索引代码](../engine/index.go)合并不同来源的重复域名，保留各来源标志。哈希相同或命中缓存时仍逐字核对完整域名。[碰撞测试](../engine/index_test.go)覆盖真实同哈希域名。
 - 从 `tools/build_blocklist.py` 和对应测试移植域名、hosts 和部分 AdGuard 规则的解析与去重。原二进制表只保存哈希，缺少完整域名，无法直接导入。订阅更新沿用条件请求和校验后替换的做法，见[更新实现](../engine/subscriptions.go)。
 - DNS 转发与应答使用 Go 实现，保留自定义规则、暂停和设备统计。路由器端不依赖 Arduino、GPIO、Flash 分区或 ESP32 配网与固件升级代码。详见[逐项迁移对照](engine.md#上游代码与验证)。
+
+## 过滤行为与来源配置参考
+
+- [AdGuard Home 源码](https://github.com/AdguardTeam/AdGuardHome/tree/36a052686c3f75b4f122d61d190e04d007413aa0)采用 [GPL 第三版](https://github.com/AdguardTeam/AdGuardHome/blob/36a052686c3f75b4f122d61d190e04d007413aa0/LICENSE.txt)。对照其 `internal/dnsforward/filter.go` 检查请求、响应与别名的处理边界，在原有 Go 引擎内独立实现相应检查。没有复制 GPL 源码、打包上游二进制或启用另一套解析器。
+- [Adguard-Home-For-Magisk-Mod 源码](https://github.com/liuzq2002/Adguard-Home-For-Magisk-Mod/tree/f9947c6c904e0c295eeb9f02b656de978dc94c4c)的 DNS 规则和例外来源配对用于[订阅实现](../engine/curated.go)。保留 [MIT 许可及 liuzq2002 的版权声明](../licenses/Adguard-Home-For-Magisk-Mod.txt)。仅使用原站 HTTPS 地址。未引入移动系统框架、特权脚本、透明重定向或其预置的规则文件。
 
 ## 依赖与版本
 
@@ -32,18 +37,20 @@
 
 ## 订阅、策略与安装包
 
-两个默认订阅通过 HTTPS 分别下载，进入同一索引。下列版本来自测试原文的文件头，保存的 [RULE-SHA256SUMS](../checks/RULE-SHA256SUMS) 对应原始字节。订阅地址会滚动更新，当前下载的内容可能不同。项目保留订阅地址和测试摘要，原始规则的使用与再分发遵循各自的许可。
+三个默认订阅通过 HTTPS 分别下载，进入同一索引。下列版本来自测试原文的文件头，保存的 [RULE-SHA256SUMS](../checks/RULE-SHA256SUMS) 对应原始字节。订阅地址会滚动更新，当前下载的内容可能不同。项目保留订阅地址和测试摘要，原始规则的使用与再分发遵循各自的许可。
 
 | 来源与在线文件 | 测试快照 | 许可与范围 |
 |---|---|---|
 | [AWAvenue 秋风广告规则](https://github.com/TG-Twilight/AWAvenue-Ads-Rule) · [原文](https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/AWAvenue-Ads-Rule.txt) | `awa.txt` · 1.7.9-release | [作者许可](https://github.com/TG-Twilight/AWAvenue-Ads-Rule/blob/main/LICENSE) · 使用支持的域名规则 |
 | [HaGeZi Multi LIGHT](https://github.com/hagezi/dns-blocklists) · [域名文件](https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt) | `hgz.txt` · 2026.1216.1503.25 | [作者许可](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) · 包括广告、跟踪及遥测域名，按精确域名匹配 |
 
+新增 [GOODBYEADS](https://github.com/8680/GOODBYEADS) 的 [DNS 列表](https://raw.githubusercontent.com/8680/GOODBYEADS/master/data/rules/dns.txt)和[配套例外](https://raw.githubusercontent.com/8680/GOODBYEADS/master/data/rules/allow.txt)。可选 [shiyi](https://github.com/liuzq2002/shiyi) 的[广告列表](https://raw.githubusercontent.com/liuzq2002/shiyi/main/shiyi-block.txt)和[配套例外](https://raw.githubusercontent.com/liuzq2002/shiyi/main/shiyi-allow.txt)。只在运行时下载，遵循各来源的许可。上表记录原有两份固定回归样本，本次在线结果见[验证记录](compatibility.md)。
+
 重复内容只算一份证据。订阅命中、自动学习与手动规则分别管理，白名单优先。[引擎说明](engine.md)列出可解析语法、保护条件与限制。
 
 本仓库的[识别标签](../policies/recognition.json)和 [AI 批量参数](../policies/ai.json)为两个独立的数据文件，初始修订均为 1。[策略加载器](../policy.go)使用[内置公钥](../packaging/openwrt/adshield-r4.pem)核对签名、通道和字段。AI 连接由用户选配，策略文件不含第三方模型权重或 API 密钥。
 
-[SSH 安装器](../install.sh)从 [AdShield Releases](https://github.com/hofu337/AdShield/releases) 选择与活动包管理器和完整包架构匹配的附件，核对 GitHub 摘要、[发布清单](../SHA256SUMS)及下载文件。r5、r6、r7、r8、r9 的 OpenWrt APK 另验包签名。r2、r3 的历史未签名 APK 仅供相应旧版升级失败后恢复已校验的原包。
+[SSH 安装器](../install.sh)从 [AdShield Releases](https://github.com/hofu337/AdShield/releases) 选择与活动包管理器和完整包架构匹配的附件，核对 GitHub 摘要、[发布清单](../SHA256SUMS)及下载文件。0.2.0 和 r5 至 r9 的 OpenWrt APK 另验包签名。r2、r3 的历史未签名 APK 仅供相应旧版升级失败后恢复已校验的原包。
 
 ## 构建与隔离测试使用的固件
 
@@ -77,17 +84,6 @@ SUMS="$PWD/checks/derivative-SHA256SUMS"
 ```
 
 摘要可核对复验输入是否相同。镜像与包管理器测试在无网络适配器的 QEMU 客机内进行，下载环节回放本地附件和元数据。实际联网下载、真机硬件和厂商驱动须分别验证。复验步骤见[验收工具说明](../checks/README.md)。
-
-## 旁路主机复验
-
-r5 使用 [Debian 12 官方云镜像目录](https://cloud.debian.org/images/cloud/bookworm/latest/)的 `debian-12-nocloud-amd64.qcow2` 与同目录 SHA512SUMS 核验后运行。该目录会滚动更新。r5 所用镜像 SHA-256 为 `934d510c31e11f8ddada976bf1b2c7c43f9d91df370542005900485d806b6e7b`。仅用于无外网的 QEMU systemd 安装测试，未包含在交付包中。
-
-r7 旁路服务的隔离部署测试使用以下 Debian 官方镜像。均核对对应的 SHA512SUMS，测试时仅写入虚拟临时层。测试范围见[兼容性报告](compatibility.md)。
-
-| 镜像目录 | 文件 | SHA-256 |
-|---|---|---|
-| [Debian 12](https://cloud.debian.org/images/cloud/bookworm/latest/) | debian-12-nocloud-arm64.qcow2 | `6282dfac75b4bc80d3946de85e4fdcb401a26d620040a92feec5deab05507b95` |
-| [Debian 13](https://cloud.debian.org/images/cloud/trixie/latest/) | debian-13-nocloud-amd64.qcow2 | `f0f0feb398f6af34a3e14396a4a81b89c3a2de2561ad3cb7df01d824529efe5f` |
 
 ## AdMask 审核
 
