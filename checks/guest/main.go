@@ -197,7 +197,9 @@ func hasRule(kind, name, source string) bool {
 func installFeed(backup obj) func() {
 	changed := get("backup")
 	feeds := changed["Policy"].(obj)["Feeds"].([]any)
-	check(len(feeds) == 2, "unexpected default subscriptions")
+	// An upgraded policy may retain the two legacy sources. Match by ID
+	// instead of assigning the AWAvenue fixture to every other source.
+	seen := make(map[string]bool)
 	paths := []string{}
 	cleanup := func() {
 		for _, p := range paths {
@@ -212,9 +214,21 @@ func installFeed(backup obj) func() {
 	}()
 	for _, entry := range feeds {
 		row := entry.(obj)
-		name, digest := "awa", awaDigest
-		if row["id"] == "hagezi" {
+		id := row["id"].(string)
+		check(!seen[id], "duplicate default subscription: %s", id)
+		seen[id] = true
+		var name, digest string
+		switch id {
+		case "awa":
+			name, digest = "awa", awaDigest
+		case "hagezi":
 			name, digest = "hgz", hgzDigest
+		case "curated":
+			// Do not fetch or fabricate a third snapshot in this NIC-less VM.
+			row["enabled"] = false
+			continue
+		default:
+			panic("unexpected default subscription: " + id)
 		}
 		data, err := os.ReadFile("/tmp/" + name + ".txt")
 		if os.IsNotExist(err) && name == "hgz" {
@@ -235,9 +249,15 @@ func installFeed(backup obj) func() {
 		row["Digest"] = digest
 		row["updated"] = time.Now().Unix()
 	}
+	check(seen["awa"] && seen["hagezi"], "missing pinned subscription")
 	api("restore", obj{"backup": changed, "confirm": true}, 200)
 	for _, v := range get("subscriptions")["items"].([]any) {
 		r := v.(obj)
+		if r["id"] == "curated" {
+			check(r["enabled"] == false && r["status"] == "disabled", "offline subscription unexpectedly active")
+			fmt.Println("PASS curated source excluded from two-file offline fixture")
+			continue
+		}
 		if r["id"] == "hagezi" && len(paths) == 1 {
 			continue
 		}
