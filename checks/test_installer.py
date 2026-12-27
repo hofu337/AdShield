@@ -355,6 +355,22 @@ netstat() { printf 'udp 0 0 192.0.2.11:53 0.0.0.0:*\\nudp 0 0 :::53 :::*\\n'; }
         self.check_shell("OLD=0.1.0-r11\n" + script, refusal="降级")
         self.check_shell(script, pm="apk", refusal="没有")
 
+    def test_numeric_tags_and_legacy_rollback(self):
+        for pm in ("opkg", "apk"):
+            tags = ["v0.1.0-r9", "0.2.0", "0.10.0", "v0.11.0", "0.10.2-rc1",
+                    "0.10.1", "0.12.0-r1", "0.010.5", "1234567890.0.0"]
+            def package(v):
+                if pm == "apk":
+                    return f"adshield-x86_64-{v}.apk"
+                return f"adshield_{v}_x86_64.ipk"
+            rows = [(tag, False, [package(tag.lstrip("v")), "SHA256SUMS"]) for tag in tags]
+            choose = release_filter(rows, stable=set(tags)-{"0.10.1"}) + 'platform; choose_release; echo "$NEW"'
+            self.assertEqual(self.check_shell("OLD=0.1.0-r9; "+choose, pm=pm).splitlines()[-1], "0.10.1")
+            self.assertEqual(self.check_shell("ACTION=auto-update; "+choose, pm=pm).splitlines()[-1], "0.10.0")
+            self.check_shell("OLD=0.11.0; "+choose, pm=pm, refusal="降级")
+        self.assertEqual(self.check_shell("release_tag 0.1.0-r9"), "v0.1.0-r9")
+        self.assertEqual(self.check_shell("release_tag 0.2.0"), "0.2.0")
+
     def test_auto_update_only_uses_stable(self):
         rows = [(f"v0.1.0-r{i}", False, [f"adshield_0.1.0-r{i}_x86_64.ipk", "SHA256SUMS"])
                 for i in (8, 4)]
