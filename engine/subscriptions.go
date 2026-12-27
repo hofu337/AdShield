@@ -45,6 +45,7 @@ func defaults() []feed {
 	return []feed{
 		{ID: "awa", Name: "AWAvenue 秋风广告规则", URL: awa, Enabled: true, Status: "idle"},
 		{ID: "hagezi", Name: "HaGeZi Multi Light", URL: hgz, Enabled: true, Status: "idle"},
+		{ID: "curated", Name: "GOODBYEADS · 专用广告域名", URL: goodDNS, Enabled: true, Status: "idle"},
 	}
 }
 
@@ -102,7 +103,7 @@ var fakeIP = netip.MustParsePrefix("198.18.0.0/15")
 // A local DNS proxy in fake-IP mode can map GitHub to the benchmarking
 // range. This exception never applies to custom URLs or a redirected host.
 func allowedDial(url, h string, ip netip.Addr) bool {
-	return public(ip) || ((url == awa || url == hgz) && h == "raw.githubusercontent.com" && fakeIP.Contains(ip.Unmap()))
+	return public(ip) || (officialFeed(url) && h == "raw.githubusercontent.com" && fakeIP.Contains(ip.Unmap()))
 }
 func subscriptionDial(url string) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -391,7 +392,7 @@ func (e *Engine) download(id string) error {
 	f := p.Feeds[i]
 	original := f.Digest
 	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{DialContext: subscriptionDial(f.URL), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 32768}, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if f.URL == awa || f.URL == hgz || len(via) > 4 || !validFeed(f.Name, r.URL.String()) {
+		if officialFeed(f.URL) || len(via) > 4 || !validFeed(f.Name, r.URL.String()) {
 			return invalid
 		}
 		return nil
@@ -401,7 +402,7 @@ func (e *Engine) download(id string) error {
 		return err
 	}
 	cached := f.idx != nil && e.cachedSnapshot(original)
-	if cached {
+	if cached && companion(f.URL) == "" {
 		if f.ETag != "" {
 			req.Header.Set("If-None-Match", f.ETag)
 		}
@@ -421,7 +422,12 @@ func (e *Engine) download(id string) error {
 		if err != nil || len(raw) > max {
 			return invalid
 		}
-		names, err := parseList(string(raw), maxRows)
+		var names []string
+		if companion(f.URL) != "" {
+			names, err = pairedDomains(e.ctx, c, f.URL, raw, max, maxRows)
+		} else {
+			names, err = parseList(string(raw), maxRows)
+		}
 		if err != nil || len(names)*2 < f.Count || f.URL == awa && len(names) < 100 || f.URL == hgz && len(names) < 10000 {
 			return invalid
 		}
@@ -439,7 +445,7 @@ func (e *Engine) download(id string) error {
 			f.content = fingerprint
 		}
 		f.Count = len(names)
-	} else if resp.StatusCode != http.StatusNotModified || !cached || (f.ETag == "" && f.Modified == "") {
+	} else if resp.StatusCode != http.StatusNotModified || companion(f.URL) != "" || !cached || (f.ETag == "" && f.Modified == "") {
 		return invalid
 	}
 	f.Status = "ok"
