@@ -204,7 +204,7 @@ class Installer(unittest.TestCase):
 
     def test_invalid_platforms(self):
         for kwargs, message in [
-            (dict(uid=1000), "root"), (dict(os_id="iKuai"), "爱快"),
+            (dict(uid=1000), "root"), (dict(os_id="UnknownFirmware"), "兼容"),
             (dict(version="19.07.10"), "未验证"), (dict(version="future"), "未验证"),
             (dict(version="25.12-typo"), "未验证"), (dict(version="24.102"), "未验证"),
             (dict(db=[]), "数据库"), (dict(db=["opkg", "apk"]), "数据库"),

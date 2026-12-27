@@ -32,7 +32,7 @@ platform() {
     local id='' osid='' arch2='' release2='' native='' arches='' apk_arch='' apk_cpu='' endian='' target='' board=''
     [ "$(uname -s)" = Linux ] && [ -f /etc/rc.common ] &&
         { [ -r /etc/openwrt_release ] || [ -r /etc/os-release ]; } ||
-        die '仅支持兼容的 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 和 FriendlyWrt。爱快请按 docs/ikuai.md 在独立 Linux 主机部署。'
+        die '仅支持兼容的 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 和 FriendlyWrt。'
     [ "$(awk '/^Uid:/ {print $2}' /proc/self/status)" = 0 ] || die '请使用路由器 root 账号执行。'
     OS='' RELEASE='' ARCH=''
     if [ -r /etc/openwrt_release ]; then
@@ -55,7 +55,7 @@ platform() {
     id=$(printf '%s' "$OS" | tr A-Z a-z)
     case "$id" in
         openwrt|istoreos|kwrt|immortalwrt|friendlywrt) ;;
-        *) die "无法确认系统兼容性：$OS。爱快旁路请查看 docs/ikuai.md。" ;;
+        *) die "无法确认系统兼容性：$OS。" ;;
     esac
     case "$osid" in
         ''|openwrt|"$id") ;;
