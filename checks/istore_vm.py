@@ -100,7 +100,7 @@ def check_contents(root):
     versions = set()
     for path in files:
         verify(path, root, manifest)
-        match = re.fullmatch(r'adshield-istore-([0-9.]+-r[0-9]+)-([a-z0-9_-]+)\.run', path.name)
+        match = re.fullmatch(r'adshield-istore-([0-9]+\.[0-9]+\.[0-9]+)-([a-z0-9_-]+)\.run', path.name)
         if not match:
             raise ValueError(path.name)
         version, arch = match.groups()

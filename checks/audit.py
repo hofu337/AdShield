@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Correlate r3 VM logs with exact released packages. Emit raw samples as CSV."""
+"""Correlate OpenWrt VM logs with exact released packages. Emit raw samples as CSV."""
 import argparse
 import csv
 import hashlib
@@ -63,7 +63,7 @@ def main():
                     require(marker in log, f'{path}: missing {marker}')
                 require(not re.search(r'^(FAIL |SKIP |RESULT-[1-9])', log, re.M), f'Test incomplete: {path}')
                 if kind == 'upgrade':
-                    require('UPGRADE FROM' in log and '0.1.0-r2' in log, f'Wrong previous: {path}')
+                    require('UPGRADE FROM' in log and '0.1.0-r9' in log, f'Wrong previous: {path}')
                 rss = [match(log, '^PROCESS ' + phase + r': (\d+) kB$')[0]
                        for phase in ['start VmRSS', 'loaded VmRSS', 'rollback VmHWM']]
                 samples = [match(log, r'^SERIAL UDP A ' + re.escape(name) +

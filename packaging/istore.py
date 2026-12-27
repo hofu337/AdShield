@@ -51,7 +51,7 @@ def launcher(arch, ipk, apk):
     # stage_previous() only needs pins older than this bundle. Embedding our
     # own Release digest would require hashing an archive containing its hash.
     version = build.VER
-    build.require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+", version), "Invalid version")
+    build.require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Invalid version")
     pin = r'    if \[ "\$ver" = ' + re.escape(version) + r' \]; then\n        verify_sha "\$WORK/sums" [0-9a-f]{64}\n    fi\n'
     body = re.sub(pin, "", body)
     build.require(f'"$ver" = {version} ' not in body, "Unexpected release pin format")

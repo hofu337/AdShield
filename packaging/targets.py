@@ -57,7 +57,7 @@ def inventory(sources):
         if not match or match[1] in files:
             raise ValueError('invalid release manifest or duplicate file')
         files.add(match[1])
-    versions = {m[1] for f in files if (m := re.fullmatch(r'adshield_([0-9.]+-r\d+)_.*\.ipk', f))}
+    versions = {m[1] for f in files if (m := re.fullmatch(r'adshield_([0-9]+\.[0-9]+\.[0-9]+)_.*\.ipk', f))}
     if len(versions) != 1:
         raise ValueError('missing or mixed package versions')
     version, = versions
@@ -69,7 +69,7 @@ def inventory(sources):
     def link(filename, name):
         if filename not in files:
             raise ValueError(f'missing package in SHA256SUMS: {filename}')
-        return f'[{name}]({DOWNLOAD}/download/v{version}/{filename})'
+        return f'[{name}]({DOWNLOAD}/download/{version}/{filename})'
 
     for arch in arches:
         ipk = link(f'adshield_{version}_{arch}.ipk', 'IPK')
@@ -248,7 +248,7 @@ def render(directory):
     intro = [*totals, '',
              '✅ 仅限有真机安装与运行证据的型号。🟡 包含仅有厂商资料、编译、离线装包或虚拟机记录的型号。'
              '❌ 需要明确的不兼容证据。设备清单涵盖候选型号，安装前请核对硬件修订和固件。',
-             '', f'[v{version} 下载页]({DOWNLOAD}/tag/v{version}) · [升级、保留配置卸载与回滚](install.md) · '
+             '', f'[{version} 下载页]({DOWNLOAD}/tag/{version}) · [升级、保留配置卸载与回滚](install.md) · '
              '[型号与包架构对照](targets.md) · [验证记录](compatibility.md)']
     instructions = {
         'openwrt': [f'**OpenWrt SSH一键安装** · {len(entries):,} 个目标。适用于运行 OpenWrt、Kwrt、iStoreOS、'
@@ -258,7 +258,7 @@ def render(directory):
                     '', '<a name="istore"></a>', '', '### 路由器安装包', '', preflight,
                     '', 'iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明](istore.md)上传同一行的 `.run`。'
                     '它在本机选择随包提供的 IPK 或 OpenWrt APK。其他固件使用 SSH 或按[安装指南](install.md)离线安装。'
-                    '请校验 [SHA-256](https://github.com/hofu337/AdShield/releases/download/v' + version + '/SHA256SUMS)。',
+                    '请校验 [SHA-256](https://github.com/hofu337/AdShield/releases/download/' + version + '/SHA256SUMS)。',
                     '', *downloads(False), '', '### 设备审核', '', source, '',
                     '下面的版本代表可查的固件目录。IPK、APK 链接对应所列 OpenWrt 官方版本。'
                     'iStoreOS 使用的 ABI 可能不同，单独核对后选择 .run。'
