@@ -78,8 +78,13 @@ func pidOf(name string) int {
 		b, _ := os.ReadFile(p)
 		if strings.TrimSpace(string(b)) == name {
 			cmd, _ := os.ReadFile(filepath.Join(filepath.Dir(p), "cmdline"))
-			argv, _, _ := strings.Cut(string(cmd), "\x00")
+			argv, args, _ := strings.Cut(string(cmd), "\x00")
 			if filepath.Base(argv) != name {
+				continue
+			}
+			// The root DNS guard shares the binary but has its own procd
+			// instance. Only the unprivileged service is measured here.
+			if name == "adshield" && args == "-dns-guard\x00" {
 				continue
 			}
 			check(pid == 0, "multiple %s processes", name)

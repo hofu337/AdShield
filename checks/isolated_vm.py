@@ -84,7 +84,7 @@ def exercise(proc, args, pkg, old):
     query = 'apk --no-network list --installed adshield' if pkg.suffix == '.apk' else 'opkg status adshield'
     check(query + ' | grep -F 0.2.0')
     check('sleep 6; /etc/init.d/adshield enabled && /etc/init.d/adshield status && adshield -version')
-    check('id adshield && grep -E "^(Uid|VmRSS|VmHWM)" /proc/$(pidof adshield)/status && sha256sum -c net.sha')
+    check('id adshield && /etc/init.d/adshield running instance1 && /etc/init.d/adshield running dnslink && sha256sum -c net.sha')
     check('wget -qO /tmp/landing http://127.0.0.1:8088/ && grep -qi html /tmp/landing')
     check('/tmp/guest -confirm-isolated', 150)
     check('sha256sum /etc/adshield/admin.json /etc/adshield/secret.key >state.sha')
