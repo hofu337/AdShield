@@ -3,12 +3,12 @@
 package engine
 
 import (
-	"bufio"
 	"errors"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode"
 
 	"golang.org/x/net/publicsuffix"
 )
@@ -155,10 +155,15 @@ func host(n string) string {
 // The subscription grammar is intentionally narrow. Unsupported cosmetic and
 // path-specific rules must never be truncated into broader host blocks.
 func parseList(body string, limit int) ([]string, error) {
-	denied, except := map[string]struct{}{}, map[string]struct{}{}
-	scan := bufio.NewScanner(strings.NewReader(strings.TrimPrefix(body, "\ufeff")))
-	for scan.Scan() {
-		line := strings.TrimSpace(scan.Text())
+	// Most feeds are already one name per line. Bound the initial map by
+	// both the input size and the row budget, including for all-comment feeds.
+	denied := make(map[string]struct{}, max(0, min(limit, len(body)/24, 100000)))
+	except := map[string]struct{}{}
+	for raw := range strings.SplitSeq(strings.TrimPrefix(body, "\ufeff"), "\n") {
+		if len(raw) >= 64<<10 {
+			return nil, errors.New("subscription line too long")
+		}
+		line := strings.TrimSpace(raw)
 		if line == "" || strings.ContainsAny(line[:1], "#;!/[") {
 			continue
 		}
@@ -196,19 +201,15 @@ func parseList(body string, limit int) ([]string, error) {
 		if strings.HasPrefix(line, "||") {
 			line = strings.TrimSuffix(line[2:], "^")
 		}
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		switch fields[0] {
-		case "0.0.0.0", "127.0.0.1", "::1", "::":
-			fields = fields[1:]
-		default:
-			if len(fields) != 1 {
+		if i := strings.IndexFunc(line, unicode.IsSpace); i >= 0 {
+			switch line[:i] {
+			case "0.0.0.0", "127.0.0.1", "::1", "::":
+				line = line[i:]
+			default:
 				continue
 			}
 		}
-		for _, d := range fields {
+		for d := range strings.FieldsSeq(line) {
 			name := host(d)
 			if name == "" {
 				continue
@@ -223,9 +224,6 @@ func parseList(body string, limit int) ([]string, error) {
 			}
 		}
 	}
-	if err := scan.Err(); err != nil {
-		return nil, err
-	}
 	for name := range except {
 		delete(denied, name)
 	}
@@ -233,8 +231,17 @@ func parseList(body string, limit int) ([]string, error) {
 		return nil, errors.New("no usable DNS rule")
 	}
 	names := make([]string, 0, len(denied))
+	// Pack small strings into bounded pages. A retained name must not
+	// keep an entire HTTP response or a discarded feed generation alive.
+	var page strings.Builder
 	for n := range denied {
-		names = append(names, n)
+		if page.Cap()-page.Len() < len(n) {
+			page.Reset()
+			page.Grow(4096)
+		}
+		start := page.Len()
+		page.WriteString(n)
+		names = append(names, page.String()[start:])
 	}
 	slices.Sort(names)
 	return names, nil
