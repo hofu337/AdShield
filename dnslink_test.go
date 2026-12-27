@@ -62,3 +62,28 @@ func TestLinkRequiresExplicitConsent(t *testing.T) {
 		}
 	}
 }
+
+func TestRedirectRisk(t *testing.T) {
+	for _, line := range []string{
+		"udp dport 53 redirect to :7874", "tcp dport 5354 counter dnat ip6 to [fd00::7]:53",
+		"meta l4proto { tcp, udp } th dport { 22, 53, 80 } tproxy to :1234",
+		"udp dport 50-60 counter packets 1 bytes 99 redirect to :5353",
+	} {
+		if !redirectsDNS(line) {
+			t.Fatal(line)
+		}
+	}
+	for _, line := range []string{"udp sport 53 redirect to :5354", "udp dport 5353 redirect to :53", "udp dport 53 accept", "udp dport 53 accept comment \" redirect to :53\"", "udp dport { 80, 443 } dnat to 10.0.0.1:53"} {
+		if redirectsDNS(line) {
+			t.Fatal(line)
+		}
+	}
+	for _, line := range []string{"dhcp-option=tag:guest,6,10.0.0.1", "dhcp-option-force=option:dns-server,8.8.8.8", "dhcp-option=option6:dns-server,[fd01::1]"} {
+		if configRisk(line) != "bypass" {
+			t.Fatal(line)
+		}
+	}
+	if configRisk("dhcp-option=tag:guest,3,10.0.0.1") != "" {
+		t.Fatal("gateway mistaken for resolver")
+	}
+}

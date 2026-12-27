@@ -5,6 +5,7 @@ package main
 // Unix socket. No shell, filename, resolver or configuration text comes from
 // an HTTP request. Changes live in tmpfs for the current service lifetime.
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -237,6 +238,69 @@ func addrFor(t, port string) string { return net.JoinHostPort(strings.TrimSuffix
 func confText(targets []string) string {
 	return "# AdShield managed DNS session\nno-resolv\nserver=" + strings.Join(targets, "\nserver=") + "\n"
 }
+
+// Examine only explicit destination port matches. A source-port match,
+// a comment, and a plain accept rule are not DNS redirections.
+func redirectsDNS(line string) bool {
+	line, _, _ = strings.Cut(line, " comment ")
+	_, ports, ok := strings.Cut(" "+line+" ", " dport ")
+	if !ok {
+		return false
+	}
+	match, _, set := strings.Cut(strings.TrimSpace(ports), "}")
+	if !set || !strings.HasPrefix(match, "{") {
+		match, _, _ = strings.Cut(ports, " ")
+	}
+	if !strings.Contains(" "+ports, " redirect ") && !strings.Contains(" "+ports, " dnat ") && !strings.Contains(" "+ports, " tproxy ") {
+		return false
+	}
+	for part := range strings.SplitSeq(strings.Trim(match, "{ "), ",") {
+		part = strings.TrimSpace(part)
+		if part == "53" || part == "5354" {
+			return true
+		}
+		if lo, hi, ok := strings.Cut(part, "-"); ok {
+			a, e1 := strconv.Atoi(lo)
+			b, e2 := strconv.Atoi(hi)
+			if e1 == nil && e2 == nil && (a <= 53 && 53 <= b || a <= 5354 && 5354 <= b) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Stream potentially large rulesets. No rule is logged or changed.
+func redirectRisk() string {
+	path, err := exec.LookPath("nft")
+	if err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "-n", "list", "ruleset")
+	out, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return "unavailable"
+	}
+	scan := bufio.NewScanner(out)
+	found := false
+	for scan.Scan() {
+		if redirectsDNS(scan.Text()) {
+			found = true
+			break
+		}
+	}
+	out.Close()
+	err = cmd.Wait()
+	if found {
+		return "bypass"
+	}
+	if scan.Err() != nil || err != nil {
+		return "unavailable"
+	}
+	return ""
+}
 func configRisk(data string) string {
 	for l := range strings.SplitSeq(data, "\n") {
 		l = strings.TrimSpace(l)
@@ -245,6 +309,18 @@ func configRisk(data string) string {
 		}
 		key, val, _ := strings.Cut(l, "=")
 		switch strings.TrimSpace(key) {
+		case "dhcp-option", "dhcp-option-force":
+			for opt := range strings.SplitSeq(val, ",") {
+				opt = strings.TrimSpace(opt)
+				if strings.HasPrefix(opt, "tag:") || strings.HasPrefix(opt, "vendor:") {
+					continue
+				}
+				switch opt {
+				case "6", "option:dns-server", "option6:dns-server", "option6:23":
+					return "bypass"
+				}
+				break
+			}
 		case "server":
 			if strings.Contains(val, "127.0.0.1#5354") || strings.Contains(val, "::1#5354") {
 				return "loop"
@@ -336,6 +412,10 @@ func inspectLink() linkStatus {
 				return out
 			}
 		}
+	}
+	if risk := redirectRisk(); risk != "" {
+		out.State = risk
+		return out
 	}
 	for _, target := range out.Targets {
 		if !traceLink(addrFor(target, "5354"), "local") {
@@ -493,6 +573,9 @@ func (g *dnsGuard) handle(r linkRequest) linkStatus {
 		v.Verified = g.verify()
 		if !v.Verified {
 			v.State = "broken"
+		} else if risk := redirectRisk(); risk != "" {
+			v.State = risk
+			v.Verified = false
 		}
 		return v
 	}
