@@ -1,8 +1,8 @@
 # iStore 手动上传安装
 
-[下载 v0.1.0-r9](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r9) · [设备与架构清单](targets.md) · [SSH 安装、更新与卸载](install.md)
+[下载 0.2.0](https://github.com/hofu337/AdShield/releases/tag/0.2.0) · [设备与架构清单](targets.md) · [SSH 安装、更新与卸载](install.md)
 
-选择与设备**完整软件包架构**同名的 `adshield-istore-0.1.0-r9-架构.run`。每份文件只包含该架构的一份 IPK 和一份 OpenWrt APK。合集 ZIP 的 `istore/` 下有相同文件。
+选择与设备**完整软件包架构**同名的 `adshield-istore-0.2.0-架构.run`。每份文件只包含该架构的一份 IPK 和一份 OpenWrt APK。合集 ZIP 的 `istore/` 下有相同文件。
 
 ## 选择和校验
 
@@ -13,10 +13,10 @@
 ```sh
 (
   set -eu
-  file=adshield-istore-0.1.0-r9-x86_64.run
+  file=adshield-istore-0.2.0-x86_64.run
   sums=$(mktemp)
   trap 'rm -f "$sums"' EXIT
-  curl -q -fL --proto '=https' --proto-redir '=https' -o "$sums" https://raw.githubusercontent.com/hofu337/AdShield/v0.1.0-r9/SHA256SUMS
+  curl -q -fL --proto '=https' --proto-redir '=https' -o "$sums" https://raw.githubusercontent.com/hofu337/AdShield/0.2.0/SHA256SUMS
   expected=$(awk -v name="$file" 'NF==2 && $2==name {n++; value=$1} END{if(n!=1) exit 1; print value}' "$sums")
   printf '%s  %s\n' "$expected" "$file" | shasum -a 256 -c -
 )
