@@ -286,7 +286,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		reply = blocked(q)
 	} else {
 		reply = e.forward(q, tcp)
-		if reply != nil && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 1 {
+		if reply != nil && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 0 {
 			// Re-read policy after the upstream round trip. An allow rule
 			// added during that wait must also exempt the entire alias path.
 			p := e.live.Load()
@@ -400,10 +400,63 @@ func positiveAddress(m *dns.Msg) bool {
 	return addressPath(m, &path) > 0
 }
 
+// A CNAME query may end at the alias itself. HTTPS and SVCB can also
+// steer clients to a different origin without any address records. Inspect
+// only a single unambiguous route rooted at the question. Never use hints
+// or an alias alone as positive evidence for automatic allow-listing.
+func servicePath(m *dns.Msg, path *aliasPath) int {
+	q := m.Question[0]
+	if m.Truncated || m.Rcode != dns.RcodeSuccess || q.Qclass != dns.ClassINET {
+		return 0
+	}
+	owner := q.Name
+	for i := range path {
+		n := host(owner)
+		if n == "" || slices.Contains(path[:i], n) {
+			return 0
+		}
+		path[i] = n
+		var next string
+		var rrtype uint16
+		for _, rr := range m.Answer {
+			h := rr.Header()
+			if h.Class != dns.ClassINET || !strings.EqualFold(h.Name, owner) {
+				continue
+			}
+			var target string
+			switch v := rr.(type) {
+			case *dns.CNAME:
+				target = v.Target
+			case *dns.HTTPS:
+				target = v.Target
+			case *dns.SVCB:
+				target = v.Target
+			case *dns.A, *dns.AAAA:
+				return 0
+			default:
+				continue
+			}
+			if h.Rrtype != dns.TypeCNAME && h.Rrtype != q.Qtype {
+				return 0
+			}
+			if target == "" || next != "" && (rrtype != h.Rrtype || !strings.EqualFold(target, next)) {
+				return 0
+			}
+			next, rrtype = target, h.Rrtype
+		}
+		if next == "" || next == "." && rrtype != dns.TypeCNAME {
+			return i + 1
+		}
+		owner = next
+	}
+	return 0
+}
+
 func (p *policy) aliasDecision(m *dns.Msg, now int64, client clientRules) decision {
 	// Avoid name normalization and policy lookups for ordinary RRsets.
 	for _, rr := range m.Answer {
-		if rr.Header().Rrtype == dns.TypeCNAME {
+		switch rr.Header().Rrtype {
+		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
 			return p.inspectAliases(m, now, client)
 		}
 	}
@@ -413,6 +466,12 @@ func (p *policy) aliasDecision(m *dns.Msg, now int64, client clientRules) decisi
 func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decision {
 	var path aliasPath
 	count := addressPath(m, &path)
+	if count == 0 && len(m.Question) == 1 {
+		switch m.Question[0].Qtype {
+		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
+			count = servicePath(m, &path)
+		}
+	}
 	var match decision
 	for i, n := range path[:count] {
 		d := p.clientDecision(n, now, client)
