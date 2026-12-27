@@ -121,13 +121,19 @@ func blocked(q *dns.Msg) *dns.Msg {
 	return m
 }
 
-// Each request owns a connected socket. Use a fresh ID on the wire and
+// Each upstream exchange owns a connected socket. Use a fresh ID on the wire and
 // verify the complete question before restoring the client ID.
-func (e *Engine) forward(q *dns.Msg, tcp bool) *dns.Msg {
+func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient string) *dns.Msg {
 	addr := e.upstream.Load().(string)
 	if e.Gateway != nil {
 		if wan := e.Gateway(); wan != "" {
 			addr = wan
+		}
+	}
+	slot, key := e.cacheSlot(q, cacheClient, addr, tcp)
+	if slot != nil {
+		if m := slot.Load().lookup(key, q.Id, time.Now()); m != nil {
+			return m
 		}
 	}
 	// Bound recursive fan-out even when an administrator manually points
@@ -176,6 +182,11 @@ func (e *Engine) forward(q *dns.Msg, tcp bool) *dns.Msg {
 			continue
 		}
 		m.Id = q.Id
+		if slot != nil {
+			if entry := cacheAnswer(key, m); entry != nil {
+				slot.Store(entry)
+			}
+		}
 		return m
 	}
 }
@@ -285,7 +296,11 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	if result.block {
 		reply = blocked(q)
 	} else {
-		reply = e.forward(q, tcp)
+		cacheClient := ip
+		if diagnostic != nil || name == "" {
+			cacheClient = ""
+		}
+		reply = e.forward(q, tcp, cacheClient)
 		if reply != nil && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 0 {
 			// Re-read policy after the upstream round trip. An allow rule
 			// added during that wait must also exempt the entire alias path.

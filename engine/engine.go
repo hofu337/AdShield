@@ -31,6 +31,7 @@ type Engine struct {
 	wg       sync.WaitGroup
 	stop     sync.Once
 	servers  []*dns.Server
+	cache    dnsCache
 	serving  atomic.Int32
 	probeMu  sync.Mutex
 	probe    atomic.Pointer[diagnosticRequest]
