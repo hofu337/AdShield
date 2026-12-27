@@ -133,7 +133,7 @@ class Installer(unittest.TestCase):
         script = self.root / "run.sh"
         script.write_text(self.prefix + "\n" + STUBS + "\n" + body + "\n")
         env = dict(ROOT=str(self.root), PATH=str(self.root / "tools"), MACHINE=kernel or machine,
-                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.1.0-r9",
+                   APK_CPU=apk_cpu or build, NATIVE=native or arch, VERSION="0.2.0",
                    APK_TOOLS=apk_tools, FREE=str(free), TRANSFER=transfer)
         if not (self.root / "tools/hexdump").exists():
             env["ENDIAN"] = str((self.root / "bin/busybox").read_bytes()[5])
@@ -152,8 +152,8 @@ class Installer(unittest.TestCase):
             for pm in ("opkg", "apk"):
                 with self.subTest(pm=pm, arch=arch):
                     output = self.check_shell('platform; pkg_name "$(installed)"', arch=arch, pm=pm)
-                    name = (f"adshield_0.1.0-r9_{arch}.ipk" if pm == "opkg"
-                            else f"adshield-{arch}-0.1.0-r9.apk")
+                    name = (f"adshield_0.2.0_{arch}.ipk" if pm == "opkg"
+                            else f"adshield-{arch}-0.2.0.apk")
                     self.assertEqual(output.splitlines()[-1], name)
                     self.assertIn(name, self.manifest)
 
