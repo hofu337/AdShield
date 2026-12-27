@@ -32,6 +32,7 @@ type feed struct {
 	Updated                int64  `json:"updated"`
 	Status                 string `json:"status"`
 	ETag, Modified, Digest string `json:",omitempty"`
+	PreviousDigest         string `json:",omitempty"`
 	idx                    *index
 	mask                   uint64
 	content                [32]byte
@@ -139,6 +140,7 @@ func (e *Engine) subscriptions() any {
 		}
 		f.Modified = ""
 		f.Digest = ""
+		f.PreviousDigest = ""
 		f.ETag = ""
 		list = append(list, f)
 	}
@@ -345,6 +347,41 @@ func (e *Engine) readFeed(f *feed) ([]string, error) {
 	return names, nil
 }
 
+// Pin one previous content-addressed snapshot until the next successful
+// replacement. Corrupt or missing files are never used without validation.
+func (e *Engine) loadSnapshot(f *feed) ([]string, error) {
+	names, err := e.readFeed(f)
+	if err == nil || f.PreviousDigest == "" || f.PreviousDigest == f.Digest {
+		return names, err
+	}
+	fallback := *f
+	fallback.reset()
+	fallback.Digest = f.PreviousDigest
+	names, err = e.readFeed(&fallback)
+	if err == nil {
+		*f = fallback // no old conditional validators, schedule an immediate refresh
+		e.Log("error", "subscription cache rolled back "+f.ID)
+	}
+	return names, err
+}
+
+// Do not request a 304 if the active snapshot disappeared after startup.
+func (e *Engine) cachedSnapshot(digest string) bool {
+	key, err := hex.DecodeString(digest)
+	if err != nil || len(key) != sha256.Size {
+		return false
+	}
+	f, err := os.Open(e.path("feed-" + digest + ".txt"))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	max, _ := e.limits()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, int64(max)+1))
+	return err == nil && n <= int64(max) && hex.EncodeToString(h.Sum(nil)) == digest
+}
+
 func (e *Engine) download(id string) error {
 	p := e.live.Load()
 	i := p.find(id)
@@ -363,7 +400,8 @@ func (e *Engine) download(id string) error {
 	if err != nil {
 		return err
 	}
-	if f.idx != nil {
+	cached := f.idx != nil && e.cachedSnapshot(original)
+	if cached {
 		if f.ETag != "" {
 			req.Header.Set("If-None-Match", f.ETag)
 		}
@@ -384,7 +422,7 @@ func (e *Engine) download(id string) error {
 			return invalid
 		}
 		names, err := parseList(string(raw), maxRows)
-		if err != nil || len(names) < f.Count/2 || f.URL == awa && len(names) < 100 || f.URL == hgz && len(names) < 10000 {
+		if err != nil || len(names)*2 < f.Count || f.URL == awa && len(names) < 100 || f.URL == hgz && len(names) < 10000 {
 			return invalid
 		}
 		normalized = []byte(strings.Join(names, "\n"))
@@ -401,15 +439,20 @@ func (e *Engine) download(id string) error {
 			f.content = fingerprint
 		}
 		f.Count = len(names)
-	} else if resp.StatusCode != http.StatusNotModified || f.idx == nil || (f.ETag == "" && f.Modified == "") {
+	} else if resp.StatusCode != http.StatusNotModified || !cached || (f.ETag == "" && f.Modified == "") {
 		return invalid
 	}
 	f.Status = "ok"
 	f.Updated = time.Now().Unix()
+	return e.publishSnapshot(f, original, cached, normalized)
+}
+
+func (e *Engine) publishSnapshot(f feed, original string, cached bool, normalized []byte) error {
+	id := f.ID
 	e.tx.Lock()
 	defer e.tx.Unlock()
-	p = e.live.Load().clone()
-	i = p.find(id)
+	p := e.live.Load().clone()
+	i := p.find(id)
 	if i < 0 || p.Feeds[i].URL != f.URL || p.Feeds[i].Digest != original || !p.Feeds[i].Enabled {
 		return nil
 	}
@@ -423,8 +466,11 @@ func (e *Engine) download(id string) error {
 	if n > maxRows*2 {
 		return invalid
 	}
-	if normalized != nil && p.Feeds[i].Digest != f.Digest {
-		if err = writeAtomic(e.path("feed-"+f.Digest+".txt"), normalized); err != nil {
+	if normalized != nil && (!cached || original != f.Digest) {
+		if cached && original != f.Digest {
+			f.PreviousDigest = original
+		}
+		if err := writeAtomic(e.path("feed-"+f.Digest+".txt"), normalized); err != nil {
 			return err
 		}
 	}
@@ -434,7 +480,7 @@ func (e *Engine) download(id string) error {
 	f.Name = p.Feeds[i].Name
 	p.Feeds[i] = f
 	p.Updated = f.Updated
-	if err = e.commit(p); err != nil {
+	if err := e.commit(p); err != nil {
 		e.gcFeeds(e.live.Load())
 		return err
 	}
@@ -455,7 +501,7 @@ func (e *Engine) gcFeeds(p *policy) {
 		}
 		keep := false
 		for _, f := range p.Feeds {
-			if f.Digest == key {
+			if f.Digest == key || f.PreviousDigest == key {
 				keep = true
 			}
 		}

@@ -1,0 +1,75 @@
+package engine
+
+import (
+	"os"
+	"testing"
+)
+
+func TestFeedRollbackAfterRestart(t *testing.T) {
+	e := fresh(t)
+	active := cachedSource(t, e, "one", "ads.example.org")
+	p := e.live.Load().clone()
+	p.Feeds = []feed{active}
+	if err := e.commit(p); err != nil {
+		t.Fatal(err)
+	}
+	var older string
+	for _, name := range []string{"ads.example.net", "ads.example.cn"} {
+		next := cachedSource(t, e, "one", name)
+		next.ETag = "newest"
+		if !e.cachedSnapshot(active.Digest) {
+			t.Fatal("cached snapshot unavailable")
+		}
+		if err := e.publishSnapshot(next, active.Digest, true, []byte(name)); err != nil {
+			t.Fatal(err)
+		}
+		f := e.live.Load().Feeds[0]
+		if f.Digest != next.Digest || f.PreviousDigest != active.Digest {
+			t.Fatal("previous snapshot not retained")
+		}
+		if older != "" && e.cachedSnapshot(older) {
+			t.Fatal("extra generations retained")
+		}
+		older = active.Digest
+		active = f
+	}
+	if err := os.WriteFile(e.path("feed-"+active.Digest+".txt"), []byte("poison.example.org"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if e.cachedSnapshot(active.Digest) {
+		t.Fatal("corrupt cache accepted for conditional update")
+	}
+	e.Close()
+	restarted, err := New(e.dir, "127.0.0.1:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	got := restarted.live.Load()
+	f := got.Feeds[0]
+	if f.Digest != older || f.PreviousDigest != "" || f.ETag != "" || f.Updated != 0 || !got.decide("ads.example.net", 0).block || got.decide("poison.example.org", 0).block {
+		t.Fatal("failed to recover verified previous snapshot", f)
+	}
+}
+
+func TestFeedFailedCommitKeepsSnapshot(t *testing.T) {
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{cachedSource(t, e, "one", "ads.example.net")}
+	if err := e.commit(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(e.path("policy.json"), e.path("saved.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(e.path("policy.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	next := cachedSource(t, e, "one", "next.example.org")
+	if err := e.publishSnapshot(next, p.Feeds[0].Digest, true, []byte("next.example.org")); err == nil {
+		t.Fatal("expected commit failure")
+	}
+	if e.live.Load() != p || !e.cachedSnapshot(p.Feeds[0].Digest) || e.cachedSnapshot(next.Digest) {
+		t.Fatal("failure lost current snapshot or retained uncommitted file")
+	}
+}

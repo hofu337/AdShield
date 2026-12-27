@@ -241,7 +241,7 @@ func (e *Engine) validate(p *policy) error {
 		}
 		ids[f.ID] = true
 		urls[f.URL] = true
-		names, err := e.readFeed(f)
+		names, err := e.loadSnapshot(f)
 		if err != nil {
 			// Local caches are disposable. A migrated backup schedules a fresh download.
 			f.reset()
