@@ -8,7 +8,7 @@
 
 ## r9 附件与安装器复验
 
-公开发布后可用以下命令逐个下载 33 个附件（含 9 份 iStore `.run` 和校验清单），核对文件名、长度、GitHub 摘要和仓库 [SHA256SUMS](../SHA256SUMS)。工具只保存校验报告，不保存附件。第二条命令生成仅含 r9 的 GitHub API 数组供虚拟机回放。
+公开发布后可用以下命令逐个下载 31 个附件（含 9 份 iStore `.run` 和校验清单），核对文件名、长度、GitHub 摘要和仓库 [SHA256SUMS](../SHA256SUMS)。工具只保存校验报告，不保存附件。第二条命令生成仅含 r9 的 GitHub API 数组供虚拟机回放。
 
 ```sh
 python3 -B checks/verify_release_assets.py --tag v0.1.0-r9 --report ../adshield-r9-assets.json
@@ -34,7 +34,7 @@ python3 -B checks/installer_vm.py SNAPSHOT amd64 ../assets-r9 ../r9.json --fetch
 
 ## iStore 上传复验
 
-在包含全部 33 个文件的发布目录上运行以下命令。第一条逐个检查 9 份 `.run`、内部包和许可证。第二条还会启动临时 x86_64 虚拟机，测试 iStore 的上传与安装流程。镜像版本、校验和及验收条件见 [iStore 说明](../docs/istore.md#复验上传流程)。其他架构的归档检查不能证明上传安装成功。
+在包含全部 31 个文件的发布目录上运行以下命令。第一条逐个检查 9 份 `.run`、内部包和许可证。第二条还会启动临时 x86_64 虚拟机，测试 iStore 的上传与安装流程。镜像版本、校验和及验收条件见 [iStore 说明](../docs/istore.md#复验上传流程)。其他架构的归档检查不能证明上传安装成功。
 
 ```sh
 python3 -B checks/istore_vm.py ../assets-r9
@@ -87,14 +87,13 @@ test().catch(e => { console.error(e); process.exitCode = 1 })
 
 ## 隔离 OpenWrt 虚拟机
 
-使用 [isolated_vm.py](isolated_vm.py)，需要 Python 3.9+、Go 和 QEMU 系统模拟器。脚本自动交叉编译客户机测试程序，使用 TCG、两个虚拟 CPU、384 MiB 内存、串口及 `-nic none`。内核和根文件系统来源为 [OpenWrt 发布目录](https://downloads.openwrt.org/releases/) 中各版本的 targets/x86/64 或 targets/armsr/armv8。把 [VM-SHA256SUMS](VM-SHA256SUMS) 中对应的一对原名文件放在 VM_IMAGES。检查配置只作用于临时磁盘副本。请勿将 [guest](guest/main.go) 或 [external](external/main_linux.go) 测试程序放在真实路由器上执行。
+使用 [isolated_vm.py](isolated_vm.py)，需要 Python 3.9+、Go 和 QEMU 系统模拟器。脚本自动交叉编译客户机测试程序，使用 TCG、两个虚拟 CPU、384 MiB 内存、串口及 `-nic none`。内核和根文件系统来源为 [OpenWrt 发布目录](https://downloads.openwrt.org/releases/) 中各版本的 targets/x86/64 或 targets/armsr/armv8。把 [VM-SHA256SUMS](VM-SHA256SUMS) 中对应的一对原名文件放在 VM_IMAGES。检查配置只作用于临时磁盘副本。请勿将 [guest](guest/main.go) 测试程序放在真实路由器上执行。
 
 ```sh
 export VM_IMAGES=/absolute/path/to/images
 # 可用 QEMU_X86 和 QEMU_ARM 覆盖 QEMU 可执行文件路径
 python3 -B checks/isolated_vm.py 24.10.5 amd64 ../packages
 python3 -B checks/isolated_vm.py 25.12.0 arm64 ../packages
-python3 -B checks/isolated_vm.py 24.10.5 arm64 ../packages --external
 # 复验含自动黑名单的测试需要准备下述两份已校验的规则快照
 python3 -B checks/isolated_vm.py 24.10.5 amd64 ../packages --fixtures /absolute/path/to/fixtures
 python3 -B checks/isolated_vm.py 25.12.0 amd64 ../packages --fixtures /absolute/path/to/fixtures
@@ -102,7 +101,7 @@ python3 -B checks/isolated_vm.py 25.12.0 amd64 ../packages --fixtures /absolute/
 
 - `../packages` 是 r9 安装包 ZIP 解压后的目录，须包含内部 SHA256SUMS。程序只读取目标格式和架构的唯一包。升级与失败回滚验证请使用上方 installer_vm.py 的 `--upgrade-from` 参数。旧版 [openwrt_vm.py](openwrt_vm.py) 保留用于简化的 x86_64 冒烟测试。
 - `--fixtures` 指向含 awa.txt 和 hgz.txt 的目录，须与 [RULE-SHA256SUMS](RULE-SHA256SUMS) 和客户机内置摘要完全相符。规则源会变化，交付保留订阅设置和摘要，未再分发第三方清单。缺少快照时省略该选项，程序会明确跳过订阅自动黑名单检查。
-- 标准测试要求输出 ADSHIELD_GUEST_OK 和 ADSHIELD_VM_OK。外部模式只验证 Linux 可执行文件，要求 ADSHIELD_EXTERNAL_BINARY_OK。不会在 OpenWrt 运行爱快配套的 systemd 安装脚本。
+- 标准测试要求输出 ADSHIELD_GUEST_OK 和 ADSHIELD_VM_OK。
 
 ## 历史 r3 日志核对
 

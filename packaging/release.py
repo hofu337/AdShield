@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release packager for the pinned OpenWrt SDK matrix and external DNS systems."""
+"""Release packager for the pinned OpenWrt SDK matrix."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -16,8 +16,6 @@ def inventory(folder):
     for arch in build.TARGETS:
         for file in (f'adshield_{build.VER}_{arch}.ipk', f'adshield-{build.VER}.apk'):
             items.add(folder / 'openwrt' / arch / file)
-    for arch in build.EXTERNAL:
-        items.add(folder / 'ikuai' / f'adshield-ikuai-external-{build.VER}-{arch}.tar.gz')
     items.add(folder / 'openwrt' / 'manage.sh')
     found = set(build.tree_files(folder)) - {folder / 'SHA256SUMS'}
     build.require(found == items, f'Missing or unexpected files: {items ^ found}')
@@ -38,7 +36,7 @@ def main():
     checksums = dest / 'SHA256SUMS'
     if a.verify:
         build.require(inventory(dest) == checksums.read_text(), 'Release checksum mismatch')
-        print('Verified all 18 OpenWrt packages, 2 external packages and manage.sh')
+        print('Verified all 18 OpenWrt packages and manage.sh')
         return
     if not a.seal:
         if a.sdk_root is None:
@@ -56,7 +54,6 @@ def main():
             for cpu in sorted(set(build.TARGETS.values())):
                 build.build_go(cpu, Path(td) / ('linux-' + cpu) / 'adshield')
             common = ['--binaries', td, '--out', dest]
-            subprocess.run([sys.executable, '-B', HERE/'build.py', *common, '--formats', 'external'], check=True)
             subprocess.run([sys.executable, '-B', SDK/'build_sdk.py', *common,
                             '--ipk-sdk', *sdks['ipk'], '--apk-sdk', *sdks['apk'], '--test-install'], check=True)
             build.write(dest/'openwrt/manage.sh', (HERE/'openwrt/manage.sh').read_bytes(), 0o755)

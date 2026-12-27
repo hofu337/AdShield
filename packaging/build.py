@@ -29,7 +29,6 @@ TARGETS = {
     'mipsel_24kc': 'mipsle',
     'mips_24kc': 'mips',
 }
-EXTERNAL = {'x86_64': 'amd64', 'aarch64': 'arm64'}
 ELF = {'arm64': (2, 1, 183), 'amd64': (2, 1, 62), 'arm': (1, 1, 40),
        'mips': (1, 2, 8), 'mipsle': (1, 1, 8)}
 
@@ -225,38 +224,19 @@ def package(t, fmt, arch, binary, outdir, test_install):
     return dest
 
 
-def external(t, machine, binary, outdir):
-    prefix = f'adshield-ikuai-external-{VER}-{machine}'
-    tree = t/prefix
-    write(tree/'adshield', binary.read_bytes(), 0o755)
-    write(tree/'MACHINE', machine+'\n')
-    write(tree/'install.sh', (SRC/'ikuai/install.sh').read_bytes(), 0o755)
-    write(tree/'adshield.service', (SRC/'ikuai/adshield.service').read_bytes())
-    notices(tree/'licenses')
-    write(tree/'FILES.sha256', manifest(tree, tree_files(tree)))
-    dest = outdir/'ikuai'/(prefix+'.tar.gz')
-    write(dest, tar(tree, prefix))
-    with tarfile.open(dest, 'r:gz') as archive:
-        for p in tree_files(tree):
-            require(archive.extractfile(str(p.relative_to(t))).read() == p.read_bytes(),
-                    f'Bad external package: {p}')
-    print(f'{dest.name}: payload checked, no systemd installation', flush=True)
-    return dest
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binaries', type=Path, help='Reuse linux-GOARCH/adshield in this directory')
     parser.add_argument('--out', type=Path, default=ROOT/'dist')
-    parser.add_argument('--formats', nargs='+', choices=['apk','ipk','external'],
-                        default=['apk','ipk','external'])
+    parser.add_argument('--formats', nargs='+', choices=['apk','ipk'],
+                        default=['apk','ipk'])
     parser.add_argument('--arches', nargs='+', choices=sorted(ELF), default=sorted(ELF))
     parser.add_argument('--test-install', action='store_true', help='Run offline package-manager tests')
     parser.add_argument('--jobs', type=int, default=3)
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    for p in [*(SRC/'openwrt').glob('*'), SRC/'ikuai/install.sh']:
+    for p in (SRC/'openwrt').glob('*'):
         if p.is_file():
             run('sh', '-n', p)
     with tempfile.TemporaryDirectory(prefix='adshield-') as temp:
@@ -272,20 +252,13 @@ def main():
         with futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             tasks = []
             for fmt in set(args.formats):
-                if fmt == 'external':
-                    for machine, cpu in EXTERNAL.items():
-                        if cpu in bins:
-                            tasks.append(pool.submit(external, t, machine, bins[cpu], out))
-                else:
-                    for arch, cpu in TARGETS.items():
-                        if cpu in bins:
-                            tasks.append(pool.submit(package, t, fmt, arch, bins[cpu],
-                                                     out, args.test_install))
+                for arch, cpu in TARGETS.items():
+                    if cpu in bins:
+                        tasks.append(pool.submit(package, t, fmt, arch, bins[cpu], out, args.test_install))
             files.extend(job.result() for job in tasks)
-        if {'ipk','apk'}.intersection(args.formats):
-            p = out/'openwrt/manage.sh'
-            write(p, (SRC/'openwrt/manage.sh').read_bytes(), 0o755)
-            files.append(p)
+        p = out/'openwrt/manage.sh'
+        write(p, (SRC/'openwrt/manage.sh').read_bytes(), 0o755)
+        files.append(p)
         require(files, 'No requested packages apply to this CPU')
         write(out/'SHA256SUMS', manifest(out, files))
         print(f'Wrote {len(files)} files and SHA256SUMS in {out}', flush=True)

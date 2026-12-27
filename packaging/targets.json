@@ -59,15 +59,6 @@
     ["Gowin", "Intel Celeron N5100", "https://www.gowinfanless.com/products/network-device/r86s-firewall-router/gw-r86s-b-series", ["GW-R86S-B1", "GW-R86S-B2", "GW-R86S-B3"]],
     ["Gowin", "Intel", "https://site.istoreos.com/device/", ["GW-R86S-G3", "GW-R86S-U3"]]
   ],
-  "ikuai": [
-    ["爱快 iKuai", "企业网关", "https://m.ikuai8.com/product/hardware/gateway.html", ["IK-MEG100", "IK-MEG200", "IK-M360X", "IK-A220PRO", "IK-R300", "IK-R400", "IK-R1200", "IK-MSG100", "IK-MSG200", "IK-MSG260", "IK-MSG300", "IK-MSG400"]],
-    ["爱快 iKuai", "无线路由", "https://www.ikuai8.com/file/2024/08/30/6db5ff4d56b0bfc8.pdf", ["IK-Q3"]],
-    ["爱快 iKuai", "无线路由", "https://www.ikuai8.com/file/2024/08/30/a027863b05f917b1.pdf", ["IK-Q3S"]],
-    ["爱快 iKuai", "无线路由", "https://www.ikuai8.com/file/2024/12/26/4ba30619ae131900.pdf", ["IK-Q6000"]],
-    ["爱快 iKuai", "企业路由", "https://www.ikuai8.com/product/hardware/router.html", ["IK-G2226", "IK-M100", "IK-A160", "IK-M200"]],
-    ["爱快 iKuai", "无线路由", "https://www.ikuai8.com/product/hardware/router.html", ["IK-C50", "IK-Q3000", "IK-Y3000G Pro", "IK-Y6000G Pro"]],
-    ["爱快 iKuai", "PoE 网关或路由", "https://www.ikuai8.com/product/hardware/router.html", ["IK-A50X-P", "IK-A135S", "IK-A139S"]]
-  ],
   "verified": {},
   "incompatible": {}
 }

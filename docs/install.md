@@ -1,12 +1,12 @@
-# 路由器及爱快旁路部署
+# 路由器部署
 
 安装前保留路由器管理通道和先前软件包。默认账号为 `root`、密码为 `password`，仅属于 AdShield。请在受信任、隔离的局域网进行首次配置并尽快改密。默认 HTTP 不加密，不应直接暴露在访客网络或广域网。可通过管理隧道访问，或在手动启动时指定 `-tls-cert` 和 `-tls-key`。
 
-[下载 r9](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r9) · [按设备与架构选包](targets.md) · [iStore 手动上传 .run](istore.md) · [爱快旁路](ikuai.md)
+[下载 r9](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r9) · [按设备与架构选包](targets.md) · [iStore 手动上传 .run](istore.md)
 
 ## SSH 自动安装
 
-在可信网络内以 root 使用 SSH。以下命令下载 [main 分支脚本](../install.sh)，下载成功才执行，退出后清理临时文件。脚本会以管理员权限操作本机，运行前可以先下载审阅。所有安装命令都需能访问 GitHub、正确的系统时间和可信 CA。**如果路由器是爱快，请转到[独立部署指南](ikuai.md)。**
+在可信网络内以 root 使用 SSH。以下命令下载 [main 分支脚本](../install.sh)，下载成功才执行，退出后清理临时文件。脚本会以管理员权限操作本机，运行前可以先下载审阅。所有安装命令都需能访问 GitHub、正确的系统时间和可信 CA。
 
 | 操作 | 行为 |
 |---|---|
@@ -145,7 +145,6 @@ sh install.sh update --rollback-package /tmp/adshield_0.1.0-r8_x86_64.ipk d65dd7
 | 使用 opkg 的兼容系统 | `opkg print-architecture` | `packages/openwrt/<架构>/adshield_0.1.0-r9_<架构>.ipk` |
 | 使用 apk-tools v3 的兼容系统 | `apk --no-network list --installed libc` 的第二列 | `packages/openwrt/<架构>/adshield-0.1.0-r9.apk` |
 | iStoreOS 手动上传 | [核对架构与上传方式](istore.md) | `istore/adshield-istore-0.1.0-r9-<架构>.run` |
-| 爱快 iKuai | 在另一台 Linux 机器运行 `uname -m` | 仅用 `packages/ikuai/` 下的外部服务 |
 
 同时核对 `grep '^DISTRIB_ARCH=' /etc/openwrt_release` 的结果。`apk --print-arch` 可能只显示处理器类型，不能仅凭 `aarch64` 选包。
 
@@ -219,10 +218,6 @@ logread -e adshield
 - 不处理 IPv6 传输、加密 DNS、VPN 隧道内的查询、移动网络、应用内缓存或固定 IP。选择 IPv4 传输的 AAAA 查询仍可经过过滤。已有代理提前接管的流量可能绕过此路径。未验证所有代理组合。DNS 无法单独移除与正常内容共用域名的广告。
 - 仅显示最近五分钟内有过滤记录的来源状态。最近过滤与最近拦截的时间可早于五分钟，来自本次服务启动后的记录。使用代理、NAT 或转发器时，看到的来源可能是转发器。
 
-## 爱快独立外部服务
-
-请使用[爱快旁路服务部署指南](ikuai.md)。不要在爱快或 Linux 旁路主机上运行仓库根目录的安装脚本。
-
 ## 构建与验收边界
 
 本次 r9 的 18 个 OpenWrt 安装包由[18 份官方 SDK 的构建流程](sdk.md)生成。旧版固件的历史测试请参阅对应发布记录。安装、升级和内存测试汇总见[验证摘要](compatibility.md)。以下是无需解包 SDK 的通用打包器用法，适用于开发调试。
@@ -230,12 +225,12 @@ logread -e adshield
 项目根目录执行以下命令，需要 Go（版本参见 go.mod）、Python 3.9+、apk-tools 3.x，离线安装验证还需要 OpenWrt opkg 主机工具。Linux 普通用户运行 apk mkpkg 时使用 fakeroot 确保包属主为 root。构建脚本会拒绝错误的架构、权限和元数据。
 
 ```sh
-python3 packaging/build.py --formats ipk external
+python3 packaging/build.py --formats ipk
 # 全量构建，OPKG 可指向 opkg-cl 的绝对路径
 fakeroot python3 packaging/build.py --test-install
 ```
 
-可通过 `--arches amd64 arm64` 限定目标，或用 `--binaries 路径` 复用 `linux-GOARCH/adshield`。输出默认在 dist。构建在临时目录中逐一比较安装后字节、执行位、卸载以及未归属包的测试数据保留情况。opkg 采用 offline-root，apk 采用独立 root 且禁用安装脚本。此方式不会运行目标架构二进制、修改路由器或验证真实 procd 与 systemd。对外部署前仍需验证目标固件、账户创建、监听冲突、实际联网、升级恢复和长期性能。
+可通过 `--arches amd64 arm64` 限定目标，或用 `--binaries 路径` 复用 `linux-GOARCH/adshield`。输出默认在 dist。构建在临时目录中逐一比较安装后字节、执行位、卸载以及未归属包的测试数据保留情况。opkg 采用 offline-root，apk 采用独立 root 且禁用安装脚本。此方式不会运行目标架构二进制、修改路由器或验证真实 procd。对外部署前仍需验证目标固件、账户创建、监听冲突、实际联网、升级恢复和长期性能。
 
 ### 在 Apple Silicon 上重建主机工具
 

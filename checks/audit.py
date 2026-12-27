@@ -70,12 +70,7 @@ def main():
                                  r' n=100 p50_us=(\d+) p95_us=(\d+) ')
                            for name in ('exact.guest.test', 'child.exact.guest.test')]
                 rows.append([kind, version, arch, *rss, *samples[0], *samples[1]])
-    for arch in ('amd64', 'arm64'):
-        log = check_file(a.reports/'external'/f'{arch}.log', 'ikuai')
-        require(log.strip().endswith('ADSHIELD_EXTERNAL_BINARY_OK ' + arch), f'External {arch} incomplete')
-        require(log.count('PASS authenticated and validated mode=external') == 2 and
-                'PASS manual relaunch and rule persistence' in log, f'External {arch} restart')
-    print('Verified six installations, four upgrades and both external binary logs.', file=sys.stderr)
+    print('Verified six installations and four upgrades.', file=sys.stderr)
     writer = csv.writer(sys.stdout, lineterminator='\n')
     writer.writerow(['test','openwrt','arch','start_rss_kib','loaded_rss_kib','rollback_hwm_kib',
                      'block_p50_us','block_p95_us','forward_p50_us','forward_p95_us'])

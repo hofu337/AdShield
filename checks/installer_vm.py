@@ -335,7 +335,7 @@ def payload(archive, args):
                            check=True)
             tar.add(probe, arcname='dns-probe', recursive=False)
         if args.upgrade_from:
-            old = package(args.upgrade_from, args.version, args.arch, False)
+            old = package(args.upgrade_from, args.version, args.arch)
             old_version = re.search(r'0[.]1[.]0-r[2345678](?=[_.])', old.name)
             if not old_version:
                 raise ValueError('Upgrade fixture must be r2, r3, r4, r5, r6, r7 or r8')

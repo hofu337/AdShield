@@ -14,7 +14,7 @@ README = HERE.parent / 'README.md'
 BEGIN = '<!-- BEGIN packaging/targets.py -->'
 END = '<!-- END packaging/targets.py -->'
 DATA = HERE / 'targets.json'
-SECTIONS = {'openwrt': '01. OpenWrt 开源路由器', 'x86': '02. x86_64 软路由', 'ikuai': '03. iKuai 爱快软路由'}
+SECTIONS = {'openwrt': '01. OpenWrt 开源路由器', 'x86': '02. x86_64 软路由'}
 DOWNLOAD = 'https://github.com/hofu337/AdShield/releases'
 INSTALL = """(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" install)"""
 CURL = INSTALL.replace('wget -O', "curl -q -fL --proto '=https' --proto-redir '=https' -o")
@@ -76,8 +76,7 @@ def inventory(sources):
         apk = link(f'adshield-{arch}-{version}.apk', 'APK')
         run = link(f'adshield-istore-{version}-{arch}.run', '.run')
         links[arch] = [ipk, apk, run]
-    external = [link(f'adshield-ikuai-external-{version}-{arch}.tar.gz', arch) for arch in ('x86_64', 'aarch64')]
-    return version, links, ' · '.join(external)
+    return version, links
 
 
 def identity(name):
@@ -145,7 +144,7 @@ def routers(data, catalogue):
 def render(directory):
     data = json.loads(DATA.read_text(encoding='utf-8'))
     sources, catalogue = load(directory)
-    version, links, external = inventory(sources)
+    version, links = inventory(sources)
     entries = routers(data, catalogue)
     models = {s: [] for s in SECTIONS}
     evidence = {}
@@ -203,17 +202,12 @@ def render(directory):
             group = '原有设备' if n <= initial else '已有扩展型号'
         row('openwrt', group, name, safe(name), hardware, ' / '.join(firmware), package, target)
 
-    for section in ('x86', 'ikuai'):
-        for brand, kind, url, names in data[section]:
-            for name in names:
-                label = f'[{brand} {name}]({url})'
-                if section == 'x86':
-                    row(section, 'x86_64', brand + ' ' + name, label,
-                        'x86_64 · ' + CPU_DETAILS.get(name, kind), '[x86/64 固件表](#x86-versions)',
-                        '[IPK · APK · .run](#pkg-x86_64)')
-                else:
-                    row(section, 'iKuai', brand + ' ' + name, label,
-                        kind + ' · CPU 待核', 'iKuai 版本待核', '[独立 Linux 旁路](#external)')
+    for brand, kind, url, names in data['x86']:
+        for name in names:
+            label = f'[{brand} {name}]({url})'
+            row('x86', 'x86_64', brand + ' ' + name, label,
+                'x86_64 · ' + CPU_DETAILS.get(name, kind), '[x86/64 固件表](#x86-versions)',
+                '[IPK · APK · .run](#pkg-x86_64)')
 
     all_names = [name for names in models.values() for name in names]
     if set(evidence) - set(all_names):
@@ -259,8 +253,7 @@ def render(directory):
     instructions = {
         'openwrt': [f'**OpenWrt SSH一键安装** · {len(entries):,} 个目标。适用于运行 OpenWrt、Kwrt、iStoreOS、'
                     'ImmortalWrt 或 FriendlyWrt 的兼容设备。以 **root** 登录，备份配置并保留管理通道。'
-                    '无 LuCI 的精简固件在命令末尾的 `install` 后加 `--no-luci`。'
-                    '爱快请用[独立旁路部署](#ikuai)。',
+                    '无 LuCI 的精简固件在命令末尾的 `install` 后加 `--no-luci`。',
                     '', *ssh, '', '### 固件版本与软件包', '', *matrix,
                     '', '<a name="istore"></a>', '', '### 路由器安装包', '', preflight,
                     '', 'iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明](istore.md)上传同一行的 `.run`。'
@@ -280,20 +273,12 @@ def render(directory):
                 '候选系列包括 OpenWrt 21.02、22.03、23.05、24.10、25.12、SNAPSHOT 及兼容衍生固件。'
                 '[OpenWrt x86/64 目录](devices.md#x8664)为通用镜像。硬件网卡、磁盘和启动方式需逐机验证。'
                 'iStoreOS 可用 [x86_64 专用 .run](istore.md)。先执行 [SSH 预检](install.md)。', '', *downloads(True)],
-        'ikuai': [f'**iKuai 爱快独立部署** · {len(models["ikuai"])} 个旁路接入目标。爱快本机不安装 OpenWrt 包或 .run，也不运行上面的 SSH 命令。'
-                  '请核实路由器系统版本及 DNS 接入能力。路由器自身的 CPU 不决定旁路安装包。',
-                  '', '<a name="external"></a>', '', '### 独立 Linux 旁路下载', '',
-                  f'按外部 Linux 主机或虚拟机的架构选择 tar.gz，使用 systemd 管理。{external} · [隔离运行记录](compatibility.md)',
-                  '', '根据[旁路指南](ikuai.md)校验并解包。在旁路主机的归档目录内运行以下命令，'
-                  '将两个示例地址依次换成旁路主机私网 IP 和独立上游 DNS。',
-                  '', '```sh', 'sudo sh ./install.sh install 192.168.10.20 192.168.10.1', '```'],
     }
 
     doc = ['# AdShield 设备目标与验证状态', '', *intro]
     readme = ['| 设备类别 | 目标型号数量 | 安装包下载入口 |', '|---|---:|---|']
     packages = {'openwrt': ('istore', 'IPK、APK 与 iStore'),
-                'x86': ('pkg-x86_64', 'x86_64 安装包'),
-                'ikuai': ('external', '独立 Linux 旁路服务')}
+                'x86': ('pkg-x86_64', 'x86_64 安装包')}
     for section, title in SECTIONS.items():
         anchor, label = packages[section]
         readme.append(f'| [{title.split(" ", 1)[1]}](docs/targets.md#{section}) | {len(models[section])} | '
@@ -324,7 +309,7 @@ def render(directory):
                 '即使共用同一个固件配置也需各自验证。树莓派 400、500、CM4、CM5 分开登记。'
                 '未拆分区域后缀和无法确定的组合名称。原始标题与对应版本见[逐项记录](devices.md)。',
                 '', '厂商信息与固件目录均不能替代实机通电、安装、解析和回滚测试。厂商未公开的硬件架构或版本列为待核。'
-                '查看 IPK、OpenWrt APK、.run、旁路和虚拟机的各自进度，请以[本版验证报告](compatibility.md)为准。', '',
+                '查看 IPK、OpenWrt APK、.run 和虚拟机的各自进度，请以[本版验证报告](compatibility.md)为准。', '',
                 '- [iStoreOS 设备索引](https://site.istoreos.com/device/)与[固件目录](https://site.istoreos.com/firmware/)提供型号和版本。'
                 '[EasePi-ARS4 规格](https://doc.ddnsto.com/zh/guide/easepi-ars4/hardware.html)与[固件归档](https://fw.koolcenter.com/iStoreOS/ars4/)可交叉核对。'
                 '[ZX3000 参数](https://www.koolcenter.com/t/topic/6576)列出处理器。',
@@ -334,14 +319,14 @@ def render(directory):
                 '- [FriendlyElec NanoPi R4S](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R4S)配置指 4GB LPDDR4 版本。'
                 '其 Enterprise Edition 与[带 eMMC 的 R4SE](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R4SE)分开列示。'
                 '[R5C 规格](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R5C)仅作平台参考。'
-                'x86_64 和爱快设备名称链接至对应产品或厂商目录。',
+                'x86_64 设备名称链接至对应产品或厂商目录。',
                 '', '## 复核与更新', '',
                 '参照[官方目录校验说明](devices.md#复核清单)准备本地 profiles.json。'
                 '在仓库根目录运行 `python3 -B packaging/targets.py 目录路径 --check` 校验本文和首页安装专区。'
                 '去掉 `--check` 重新生成，可以附加 `--sections /tmp/sections.md` 导出首页安装专区。',
                 '', '[目标数据](../packaging/targets.json)中 openwrt 每行依次为品牌、型号、iStoreOS 版本、CPU 和可选 Profile ID。'
                 'additional_profiles 指定之前已列出的扩展型号，其他条目从固件目录自动归入对应板型。'
-                'x86 和 ikuai 每行记录品牌、类型、官方链接、型号列表。'
+                'x86 每行记录品牌、类型、官方链接、型号列表。'
                 'verified 与 incompatible 按完整名称关联实机证据链接。缺少证据时保持待验证。'
                 '下载地址取自 [SHA256SUMS](../SHA256SUMS)，生成器检查文件名，下载后仍须验证内容。'])
     return '\n'.join(doc) + '\n', '\n'.join(readme) + '\n'

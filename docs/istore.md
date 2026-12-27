@@ -2,7 +2,7 @@
 
 [下载 v0.1.0-r9](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r9) · [设备与架构清单](targets.md) · [SSH 安装、更新与卸载](install.md)
 
-选择与设备**完整软件包架构**同名的 `adshield-istore-0.1.0-r9-架构.run`。每份文件只包含该架构的一份 IPK 和一份 OpenWrt APK。合集 ZIP 的 `istore/` 下有相同文件。爱快设备请按[旁路部署说明](ikuai.md)操作。
+选择与设备**完整软件包架构**同名的 `adshield-istore-0.1.0-r9-架构.run`。每份文件只包含该架构的一份 IPK 和一份 OpenWrt APK。合集 ZIP 的 `istore/` 下有相同文件。
 
 ## 选择和校验
 
