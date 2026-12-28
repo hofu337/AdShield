@@ -3,6 +3,7 @@
 set -eu
 umask 077
 export LC_ALL=C
+PKG=adshield
 REPO=hofu337/AdShield
 BASE=https://github.com/$REPO/releases/download
 API=https://api.github.com/repos/$REPO/releases
@@ -17,6 +18,8 @@ warn() { say "提示：$*" >&2; }
 die() { say "错误：$*" >&2; exit 1; }
 help_text() {
     say '广告卫士 · 用法：sh install.sh [install | update | auto-update | uninstall | check] [--no-luci]'
+    say '精简版仅限本地包：check 或 install --core 包路径 可信SHA256，卸载用 uninstall --core。'
+    say 'rollback 仅撤销本工具临时 DNS 接入，不降级软件包。'
     say '默认安装。update 升级，uninstall 卸载并保留配置，check 只检查并下载校验。'
     say 'auto-update 供定时任务使用，只升级正在运行且启用了开机启动的服务，仅接受正式版。'
     say '旧包未发布时可随升级指定 --rollback-package 旧包路径 可信SHA256。'
@@ -201,9 +204,10 @@ version_key() {
 }
 installed() {
     if [ "$PM" = opkg ]; then
-        opkg status adshield 2>/dev/null | awk '$1=="Version:"{v=$2} $1=="Status:" && $NF=="installed"{ok=1} END{if(ok)print v}'
+        opkg status "$PKG" 2>/dev/null | awk '$1=="Version:"{v=$2} $1=="Status:" && $NF=="installed"{ok=1} END{if(ok)print v}'
     else
-        apk --no-network list --installed adshield 2>/dev/null | awk '$1~/^adshield-[0-9]/ {print substr($1,10);exit}'
+        apk --no-network list --installed "$PKG" 2>/dev/null |
+            awk -v p="$PKG-" 'index($1,p)==1 && substr($1,length(p)+1,1)~/[0-9]/ {print substr($1,length(p)+1);exit}'
     fi
 }
 matches_installed() {
@@ -560,8 +564,8 @@ package_add() {
     fi
 }
 package_del() {
-    if [ "$PM" = opkg ]; then opkg remove adshield
-    else apk --no-network del adshield; fi
+    if [ "$PM" = opkg ]; then opkg remove "$PKG"
+    else apk --no-network del "$PKG"; fi
 }
 service_pid() {
     local pid
@@ -602,7 +606,7 @@ stop_service() {
 healthy() {
     local tries=0
     while [ "$tries" -lt 12 ]; do
-        if running && [ -s "$DATA/admin.json" ]; then
+        if running && { [ "$PKG" = adshield-core ] || [ -s "$DATA/admin.json" ]; }; then
             sleep 2
             if running && "$INIT" running >/dev/null 2>&1; then return 0; fi
         fi
@@ -659,7 +663,7 @@ restore_installation() {
 rollback() {
     local bad=0
     warn '操作未完成，正在恢复原有状态。'
-    luci_rollback || bad=1
+    if [ "$PKG" = adshield ]; then luci_rollback || bad=1; fi
     restore_installation || bad=1
     if [ "$bad" = 0 ]; then
         warn '已回滚。保留配置目录及专用服务账号。'
@@ -690,6 +694,12 @@ prepare() {
     trap finish EXIT
     trap 'exit 1' HUP INT TERM
     WORK=$(mktemp -d /tmp/adshield.XXXXXX) || die '无法创建私有临时目录。'
+    if [ "$PKG" = adshield-core ]; then
+        case "$ARCH" in aarch64_*|x86_64) ;; *) die '精简版仅提供 ARM64 和 x86_64 包。' ;; esac
+        [ -z "$(PKG=adshield installed)" ] || die '检测到完整版，拒绝覆盖。请在独立测试环境使用精简包。'
+    elif [ -n "$(PKG=adshield-core installed)" ]; then
+        die '检测到精简包，不能混装。卸载精简版请用 uninstall --core。'
+    fi
     OLD=$(installed)
     for path in "$BIN" "$INIT" "$DATA"; do
         [ ! -L "$path" ] || die "拒绝修改符号链接 $path。"
@@ -718,6 +728,20 @@ prepare() {
     fi
     [ "$ACTION" != update ] || [ -n "$OLD" ] || die '尚未安装，请先执行安装命令。'
     need wc sha256sum netstat
+    if [ "$PKG" = adshield-core ]; then
+        [ -z "$OLD" ] || die '已有精简版，拒绝覆盖或降级。'
+        [ -f /lib/functions/network.sh ] && [ -x /sbin/procd ] || die '缺少 procd 或网络函数库。'
+        netstat -lntu > "$WORK/ports" || die '无法检查端口。'
+        port_info
+        if awk '$1~/^(tcp|udp)/ && $4~/:5354$/ {busy=1} END{exit !busy}' "$WORK/ports"; then
+            die 'DNS 端口 5354 已占用，请先核对现有服务。'
+        fi
+        space /tmp $((8192 + size * 2))
+        space /usr 16384
+        space /etc 2048
+        memory_check $((49152 + size))
+        return
+    fi
     command -v curl >/dev/null || command -v wget >/dev/null || die '请先安装支持 HTTPS 的 curl 或 wget。'
     [ -s /etc/ssl/certs/ca-certificates.crt ] || [ -s /etc/ssl/cert.pem ] || die '缺少 CA 根证书，请先安装 ca-bundle。'
     [ -f /lib/functions/network.sh ] && [ -x /sbin/procd ] || die '缺少 OpenWrt procd 或网络函数库。'
@@ -749,7 +773,7 @@ prepare() {
 uninstall() {
     say '正在卸载广告卫士。将保留 /etc/adshield 和专用账号。'
     ACTIVE=1
-    luci_remove || die '无法安全移除 LuCI 页面。'
+    if [ "$PKG" = adshield ]; then luci_remove || die '无法安全移除 LuCI 页面。'; fi
     if [ -n "$OLD" ]; then
         stop_service || die '无法停止广告卫士。'
         package_del >"$WORK/remove.log" 2>&1 || { cat "$WORK/remove.log" >&2; die '卸载失败。'; }
@@ -780,6 +804,12 @@ apply() {
     "$INIT" enable || die '启用开机启动失败。'
     running || "$INIT" start || die '服务启动失败。'
     healthy || die '服务健康检查失败，请核对配置、监听端口和系统日志。'
+    if [ "$PKG" = adshield-core ]; then
+        "$INIT" running dnslink || die 'DNS 接入守护进程未启动。'
+        ACTIVE=0
+        say "精简版 $current 已启动，未接管 DNS。请先运行 adshield -dns-check。"
+        return
+    fi
     if [ "$LUCI" = 1 ]; then luci_install || die 'LuCI 安装失败。'; fi
     addr=$(jsonfilter -i "$DATA/admin.json" -e '@.Settings.web') || die '未读到控制台地址。'
     dns=$(jsonfilter -i "$DATA/admin.json" -e '@.Settings.dnsAddr') || die '未读到 DNS 地址。'
@@ -793,14 +823,56 @@ apply() {
         say '可选单设备试用：/etc/init.d/adshield connect 设备IPv4　退出：/etc/init.d/adshield disconnect'
     fi
 }
+stage_core() {
+    NEW=0.2.0
+    if [ "$PM" = opkg ]; then NAME="adshield-core_${NEW}_${ARCH}.ipk"
+    else NAME="adshield-core-${ARCH}-$NEW.apk"; fi
+    [ "${1##*/}" = "$NAME" ] && [ -f "$1" ] && [ ! -L "$1" ] || die "需要可信的本地安装包 $NAME。"
+    cp "$1" "$WORK/$NAME" || die '无法暂存精简包。'
+    verify_sha "$WORK/$NAME" "$2"
+    if [ "$PM" = apk ]; then
+        apk_release_key "$WORK/keys" && apk --no-network --keys-dir "$WORK/keys" verify "$WORK/$NAME" ||
+            die 'APK 签名校验失败。'
+    else
+        need tar
+        tar -xzOf "$WORK/$NAME" ./control.tar.gz | tar -xzOf - ./control > "$WORK/meta" &&
+            grep -Fxq "Package: $PKG" "$WORK/meta" && grep -Fxq "Version: $NEW" "$WORK/meta" &&
+            grep -Fxq "Architecture: $ARCH" "$WORK/meta" || die 'IPK 包名、版本或架构不一致。'
+    fi
+}
+undo_dns() {
+    [ -f /etc/rc.common ] && [ "$(id -u)" = 0 ] && [ -x "$BIN" ] && [ ! -L "$BIN" ] ||
+        die '请在已安装广告卫士的路由器上使用 root 执行。'
+    if "$INIT" running dnswatch >/dev/null 2>&1; then
+        "$INIT" disconnect || die '单设备接入撤销失败，请检查服务。'
+        say '已请求退出单设备试用。'
+    else
+        "$BIN" -dns-rollback || die 'DNS 撤销未通过验证，保留现状和快照，请检查 dnsmasq。'
+    fi
+}
 main() {
     ACTION=install
     case "${1:-}" in
         install|update|auto-update|check|uninstall) ACTION=$1; shift ;;
+        rollback) [ "$#" = 1 ] || die 'rollback 不接受参数。'; undo_dns; return ;;
         upgrade) ACTION=update; shift ;;
         remove) ACTION=uninstall; shift ;;
         help|-h|--help) help_text; return 0 ;;
     esac
+    if [ "${1:-}" = --core ]; then
+        PKG=adshield-core
+        LUCI=0
+        shift
+        case "$ACTION:$#" in
+            uninstall:0) prepare; uninstall ;;
+            check:2|install:2)
+                prepare
+                stage_core "$1" "$2"
+                if [ "$ACTION" = check ]; then say '精简包检查通过，未安装。'; else apply; fi ;;
+            *) help_text; die '精简版参数不正确。' ;;
+        esac
+        return
+    fi
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --no-luci) LUCI=0; shift ;;
