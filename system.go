@@ -1,3 +1,5 @@
+//go:build !dnscore
+
 package main
 
 import (
@@ -78,7 +80,6 @@ func network() bool {
 	}
 	return false
 }
-func exists(file string) bool { _, err := os.Stat(file); return err == nil }
 func (a *app) system() object {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -1,3 +1,5 @@
+//go:build !dnscore
+
 package main
 
 import (
@@ -250,6 +252,15 @@ func TestDashboardAndResponseErrors(t *testing.T) {
 	send(w, 200, object{"unsupported": make(chan int)})
 	if expect(t, w, 500)["error"] != "failed" {
 		t.Fatal("serialization failure reported as successful")
+	}
+}
+
+func TestLinkRequiresExplicitConsent(t *testing.T) {
+	a := new(app)
+	for _, req := range []string{`{}`, `{"action":"undo"}`, `{"action":"apply","confirm":true}`, `{"action":"apply","token":"` + strings.Repeat("a", 64) + `"}`, `{"action":"exec","confirm":true}`} {
+		if _, err := a.dnsLink([]byte(req)); err != bad {
+			t.Fatal(req)
+		}
 	}
 }
 

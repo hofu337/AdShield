@@ -1,10 +1,11 @@
+//go:build !dnscore
+
 // AdShield, a LAN-only DNS filter and management server.
 package main
 
 import (
 	"adshield/engine"
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,6 @@ type throttle struct {
 
 const cookieName = "adshield_sid"
 
-func same(x, y string) bool { return x != "" && subtle.ConstantTimeCompare([]byte(x), []byte(y)) == 1 }
 func (a *app) limited(ip string) bool {
 	now := time.Now()
 	for k, v := range a.limits {
@@ -281,6 +281,40 @@ func (a *app) handler() http.Handler {
 		send(w, 200, result)
 	})
 }
+func (a *app) dnsLink(body []byte) (any, error) {
+	var r linkRequest
+	if json.Unmarshal(body, &r) != nil {
+		return nil, bad
+	}
+	switch r.Action {
+	case "check":
+	case "apply", "undo":
+		if !r.Confirm || len(r.Token) != 64 {
+			return nil, bad
+		}
+	default:
+		return nil, bad
+	}
+	if !a.service || a.lanClient != "" || a.e.Gateway == nil {
+		return linkStatus{State: "standalone", Rules: a.e.LoadedDomains()}, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.cfg.Settings
+	if r.Action != "undo" && a.e.Gateway() == "" && (s.DNS != a.actual.DNS || s.Upstream != a.actual.Upstream || !s.canLink()) {
+		return linkStatus{State: "custom", Rules: a.e.LoadedDomains()}, nil
+	}
+	out, err := guardRequest(r)
+	if err != nil {
+		return linkStatus{State: "unavailable", Rules: a.e.LoadedDomains()}, nil
+	}
+	if r.Action != "check" {
+		a.e.Log("network", "dnsmasq "+r.Action+" "+out.State)
+	}
+	out.Rules = a.e.LoadedDomains()
+	return out, nil
+}
+
 func (a *app) action(op string, b []byte) (any, error) {
 	switch op {
 	case "dashboard":
@@ -455,12 +489,20 @@ func run() (int, error) {
 	if err = a.recoverSettings(); err != nil {
 		return 1, err
 	}
+	if _, _, err = a.e.ReloadLocalRules(dir); err != nil {
+		return 1, err
+	}
 	a.actual = a.cfg.Settings
 	a.cpu = usage()
 	a.e.Configure(a.actual.Trial, a.actual.Limit)
-	if service && dir == "/etc/adshield" && lanBind == "" && a.actual.canLink() {
-		a.e.Gateway = wanOverride
+	// Set the guard before each bind, including a fallback to prior settings.
+	setGateway := func() {
+		a.e.Gateway = nil
+		if service && dir == "/etc/adshield" && lanBind == "" && a.actual.canLink() {
+			a.e.Gateway = wanOverride
+		}
 	}
+	setGateway()
 	l, err := a.listen()
 	if err != nil {
 		prev, readErr := a.previous()
@@ -470,6 +512,7 @@ func run() (int, error) {
 		a.actual = prev.Settings
 		a.e.Configure(a.actual.Trial, a.actual.Limit)
 		a.e.SetUpstream(a.actual.Upstream)
+		setGateway()
 		if l, err = a.listen(); err != nil {
 			return 1, err
 		}
@@ -506,21 +549,27 @@ func run() (int, error) {
 			done <- srv.Serve(l)
 		}
 	}()
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	sig := make(chan os.Signal, 4)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGUSR1)
 	defer signal.Stop(sig)
 	code := 0
-	select {
-	case err = <-done:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return 1, err
+	for {
+		select {
+		case err = <-done:
+			if !errors.Is(err, http.ErrServerClosed) {
+				return 1, err
+			}
+		case received := <-sig:
+			if dnsSignal(received, a.e, dir) {
+				continue
+			}
+		case <-a.e.ListenerLost():
+			log.Print("DNS listener stopped unexpectedly, requesting supervisor restart")
+			code = 75
+		case <-a.restart:
+			code = 75
 		}
-	case <-sig:
-	case <-a.e.ListenerLost():
-		log.Print("DNS listener stopped unexpectedly, requesting supervisor restart")
-		code = 75
-	case <-a.restart:
-		code = 75
+		break
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

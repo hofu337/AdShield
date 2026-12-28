@@ -1,0 +1,5 @@
+# 最小示例，可用测试域名 ads.example.com 验证子域匹配。
+||ads.example.com^
+ad.doubleclick.net
+pagead2.googlesyndication.com
+cpro.baidu.com

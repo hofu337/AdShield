@@ -1,3 +1,5 @@
+//go:build !dnscore
+
 package main
 
 import (
@@ -432,38 +434,6 @@ func familyInfo(ports []networkPort, resolv, routes string, v6 bool) familyRepor
 		f.Status, f.Filter, f.Bypass = "unknown", "unverified", "unknown"
 	}
 	return f
-}
-
-// Restrict positive evidence to an address RR for the exact question.
-// No unrelated Additional/Answer record or empty NOERROR is accepted.
-func diagnosticAddress(m *dns.Msg, zero bool) bool {
-	if m == nil || len(m.Question) != 1 || !m.Response || m.Truncated || m.Rcode != dns.RcodeSuccess || len(m.Answer) == 0 {
-		return false
-	}
-	q := m.Question[0]
-	match := false
-	for _, rr := range m.Answer {
-		h := rr.Header()
-		if !strings.EqualFold(h.Name, q.Name) || h.Class != dns.ClassINET || h.Rrtype != q.Qtype {
-			continue
-		}
-		var ip net.IP
-		switch r := rr.(type) {
-		case *dns.A:
-			if q.Qtype == dns.TypeA {
-				ip = r.A
-			}
-		case *dns.AAAA:
-			if q.Qtype == dns.TypeAAAA {
-				ip = r.AAAA
-			}
-		}
-		if ip == nil || ip.IsUnspecified() != zero {
-			return false
-		}
-		match = true
-	}
-	return match
 }
 
 func diagnosticLookup(server, domain string, kind uint16) *dns.Msg {

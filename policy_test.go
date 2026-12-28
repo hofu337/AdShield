@@ -1,3 +1,5 @@
+//go:build !dnscore
+
 package main
 
 import (

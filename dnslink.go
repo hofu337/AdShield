@@ -61,40 +61,6 @@ func wanOverride() string {
 	}
 	return p.String()
 }
-func (a *app) dnsLink(body []byte) (any, error) {
-	var r linkRequest
-	if json.Unmarshal(body, &r) != nil {
-		return nil, bad
-	}
-	switch r.Action {
-	case "check":
-	case "apply", "undo":
-		if !r.Confirm || len(r.Token) != 64 {
-			return nil, bad
-		}
-	default:
-		return nil, bad
-	}
-	if !a.service || a.lanClient != "" || a.e.Gateway == nil {
-		return linkStatus{State: "standalone", Rules: a.e.LoadedDomains()}, nil
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	s := a.cfg.Settings
-	if r.Action != "undo" && a.e.Gateway() == "" && (s.DNS != a.actual.DNS || s.Upstream != a.actual.Upstream || !s.canLink()) {
-		return linkStatus{State: "custom", Rules: a.e.LoadedDomains()}, nil
-	}
-	out, err := guardRequest(r)
-	if err != nil {
-		return linkStatus{State: "unavailable", Rules: a.e.LoadedDomains()}, nil
-	}
-	if r.Action != "check" {
-		a.e.Log("network", "dnsmasq "+r.Action+" "+out.State)
-	}
-	out.Rules = a.e.LoadedDomains()
-	return out, nil
-}
-
 func guardRequest(r linkRequest) (linkStatus, error) {
 	var out linkStatus
 	c, err := net.DialTimeout("unix", linkSocket, time.Second)

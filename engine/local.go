@@ -75,6 +75,16 @@ func localNames(file string, data []byte) ([]string, error) {
 	return names, nil
 }
 
+// CheckLocalRules validates the exact bytes to be installed, without writing.
+func CheckLocalRules(name string, r io.Reader) error {
+	data, err := io.ReadAll(io.LimitReader(r, localBytes+1))
+	if err != nil {
+		return err
+	}
+	_, err = localNames(name, data)
+	return err
+}
+
 // WriteLocalRules validates one complete file before syncing and renaming it.
 // Install both files before requesting one reload.
 func WriteLocalRules(path string, data []byte) error {

@@ -83,3 +83,18 @@ connect() (
 disconnect() {
     /etc/init.d/adshield restart
 }
+
+extra_command "stats" "将 DNS 计数写入系统日志"
+extra_command "reload_rules" "校验并热重载本地黑白名单"
+
+dns_signal() {
+    local pid
+    pid=$(ubus call service list '{"name":"adshield"}' |
+        jsonfilter -q -e '@.adshield.instances.instance1.pid') || return 1
+    case "$pid" in ''|0|1|*[!0-9]*) return 1 ;; esac
+    [ "$(readlink "/proc/$pid/exe")" = /usr/sbin/adshield ] || return 1
+    kill "-$1" "$pid"
+}
+
+stats() { dns_signal USR1; }
+reload_rules() { dns_signal HUP; }

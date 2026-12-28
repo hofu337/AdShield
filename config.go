@@ -1,9 +1,9 @@
+//go:build !dnscore
+
 package main
 
 import (
 	"adshield/engine"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"golang.org/x/crypto/bcrypt"
@@ -15,8 +15,6 @@ import (
 	"sync"
 	"time"
 )
-
-const version = "0.2.0"
 
 type object = map[string]any
 type settings struct {
@@ -69,37 +67,6 @@ type app struct {
 	cpu          cpuSample
 }
 
-var bad = errors.New("invalid")
-var conflict = errors.New("conflict")
-
-func secret(n int) string      { return hex.EncodeToString(randomBytes(n)) }
-func randomBytes(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
-func atomicWrite(path string, b []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".adshield-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	d, err := os.Open(filepath.Dir(path))
-	if err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
-}
 func (a *app) save(c config) error {
 	b, err := json.Marshal(c)
 	if err != nil {

@@ -54,15 +54,6 @@ func TestLinkRejectResolverLoops(t *testing.T) {
 		t.Fatal("default config")
 	}
 }
-func TestLinkRequiresExplicitConsent(t *testing.T) {
-	a := new(app)
-	for _, req := range []string{`{}`, `{"action":"undo"}`, `{"action":"apply","confirm":true}`, `{"action":"apply","token":"` + strings.Repeat("a", 64) + `"}`, `{"action":"exec","confirm":true}`} {
-		if _, err := a.dnsLink([]byte(req)); err != bad {
-			t.Fatal(req)
-		}
-	}
-}
-
 func TestRedirectRisk(t *testing.T) {
 	for _, line := range []string{
 		"udp dport 53 redirect to :7874", "tcp dport 5354 counter dnat ip6 to [fd00::7]:53",
