@@ -3,13 +3,26 @@ package main
 import (
 	"fmt"
 	"github.com/miekg/dns"
+	"net"
 	"time"
 )
 
 func linkQuery(endpoint, domain string, kind uint16, want string) {
+	linkFrom(endpoint, domain, kind, want, "")
+}
+
+func linkFrom(endpoint, domain string, kind uint16, want, source string) {
 	for _, proto := range []string{"udp", "tcp"} {
 		q := new(dns.Msg).SetQuestion(domain+".", kind)
 		c := dns.Client{Net: proto, Timeout: 4 * time.Second}
+		if source != "" {
+			ip := net.ParseIP(source)
+			var addr net.Addr = &net.UDPAddr{IP: ip}
+			if proto == "tcp" {
+				addr = &net.TCPAddr{IP: ip}
+			}
+			c.Dialer = &net.Dialer{LocalAddr: addr, Timeout: 4 * time.Second}
+		}
 		m, _, err := c.Exchange(q, endpoint)
 		must(err == nil, err)
 		must(m.Rcode == 0 && len(m.Answer) == 1, proto, m)
@@ -70,4 +83,26 @@ func linkTest(phase string) {
 	default:
 		panic("invalid phase")
 	}
+}
+
+// The second guest also owns .23, an unselected source on the same link.
+func coreTest(phase string) {
+	const router4, router6 = "192.168.1.1:53", "[fd42:5::1]:53"
+	const ok4, ok6 = "93.184.216.34", "2606:2800:220:1::1"
+	if phase == "coreTrial" {
+		linkFrom(router4, "trial.ads.example.com", dns.TypeA, "0.0.0.0", "192.168.1.22")
+		linkFrom("192.0.2.53:53", "fixed.ads.example.com", dns.TypeA, "0.0.0.0", "192.168.1.22")
+		linkFrom(router4, "direct.ads.example.com", dns.TypeA, ok4, "192.168.1.23")
+		return
+	}
+	v4, v6 := ok4, ok6
+	if phase != "coreBefore" && phase != "coreRestored" {
+		v4, v6 = "0.0.0.0", "::"
+	}
+	linkQuery(router4, phase+".ads.example.com", dns.TypeA, v4)
+	linkQuery(router6, phase+".ads.example.com", dns.TypeAAAA, v6)
+	linkQuery(router4, phase+".safe.ads.example.com", dns.TypeA, ok4)
+	linkQuery(router6, phase+".safe.ads.example.com", dns.TypeAAAA, ok6)
+	linkQuery(router4, phase+".normal.example.org", dns.TypeAAAA, ok6)
+	linkQuery(router6, phase+".normal.example.org", dns.TypeA, ok4)
 }

@@ -51,6 +51,11 @@ func query(addr, expected string) {
 }
 func main() {
 	must(len(os.Args) == 2, "isolated VM test only")
+	switch os.Args[1] {
+	case "coreBefore", "coreActive", "coreRetained", "coreRestored", "coreTrial", "coreIPv6":
+		coreTest(os.Args[1])
+		return
+	}
 	client.Jar, _ = cookiejar.New(nil)
 	csrf = post("login", `{"username":"root","password":"password"}`)["csrf"].(string)
 	defer post("logout", "{}")

@@ -84,6 +84,32 @@ class Guest:
             self.proc.wait()
 
 
+def core_link(router, client):
+    client.run('/tmp/probe coreBefore')
+    router.run('adshield -dns-check && adshield -dns-apply && adshield -dns-check && '
+               'cmp /etc/config/dhcp /var/run/adshield-link/dhcp.before')
+    client.run('/tmp/probe coreActive')
+    router.run('cp /etc/adshield/block.txt saved && : >/etc/adshield/block.txt && '
+               '/etc/init.d/adshield reload_rules && sleep 1 && logread | grep -F "保留上次规则"')
+    client.run('/tmp/probe coreRetained')
+    router.run('cat saved >/etc/adshield/block.txt && /etc/init.d/adshield reload_rules && '
+               '/etc/init.d/adshield stats && sleep 1 && logread | grep -F "DNS {" && '
+               'sh install.sh rollback && test ! -f /var/run/adshield-link/session && sha256sum -c config.sha')
+    client.run('/tmp/probe coreRestored')
+    if '--loss' in sys.argv:
+        router.run('echo nameserver fd42:5::22 >/tmp/resolv.conf.d/resolv.conf.auto && sleep 3 && adshield -dns-apply')
+        client.run('/tmp/probe coreIPv6')
+        router.run('echo nameserver 192.168.1.22 >/tmp/resolv.conf.d/resolv.conf.auto && sleep 18 && '
+                   'test ! -f /var/run/adshield-link/upstream && sha256sum -c config.sha')
+    client.run('ip addr add 192.168.1.23/24 dev br-lan')
+    router.run('/etc/init.d/adshield connect 192.168.1.22')
+    client.run('/tmp/probe coreTrial')
+    router.run('sh install.sh rollback && sleep 9 && ! nft list table ip adshield_trial 2>/dev/null && '
+               'sh install.sh uninstall --core && test ! -e /usr/sbin/adshield && '
+               'cmp saved /etc/adshield/block.txt && sha256sum -c config.sha')
+    print('PASS local DNS core, direct source, rollback and removal')
+
+
 def dns_link(router, client):
     # This second guest is both a LAN client and an isolated authoritative
     # test fixture. No query is sent to a public DNS server.
@@ -95,6 +121,8 @@ def dns_link(router, client):
     router.run('ip -6 addr add fd42:5::1/64 dev br-lan && '
                'echo nameserver 192.168.1.22 >/tmp/resolv.conf.d/resolv.conf.auto && '
                '/etc/init.d/dnsmasq restart && sleep 6 && nslookup example.com 192.168.1.22')
+    if '--core' in sys.argv:
+        return core_link(router, client)
     client.run('/tmp/probe linkBefore')
     router.run("uci add_list dhcp.@dnsmasq[0].server=127.0.0.1#5453")
     client.run('/tmp/probe linkProxy')
@@ -114,8 +142,13 @@ def dns_link(router, client):
 
 def exercise(tmp, package):
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
-    if digest + '  ' + package.name not in (ROOT / 'SHA256SUMS').read_text().splitlines():
-        raise ValueError('not a release package')
+    core = '--core' in sys.argv
+    root = package.parents[2] if core else ROOT
+    entry = str(package.relative_to(root)) if core else package.name
+    if digest + '  ' + entry not in (root / 'SHA256SUMS').read_text().splitlines():
+        raise ValueError('package checksum mismatch')
+    if core and not re.fullmatch(r'adshield-core[-_][a-zA-Z0-9_.-]+', package.name):
+        raise ValueError('expected a core package')
     apk = package.suffix == '.apk'
     arm = 'aarch64_generic' in package.name
     if not (arm or 'x86_64' in package.name) or package.suffix not in ('.ipk', '.apk'):
@@ -125,7 +158,9 @@ def exercise(tmp, package):
                    cwd=ROOT, env=dict(os.environ, GOOS='linux', GOARCH='amd64', CGO_ENABLED='0'), check=True)
     with tarfile.open(tmp / 'data', 'w', format=tarfile.GNU_FORMAT) as tar:
         tar.add(tmp / 'probe', 'probe')
-        tar.add(package, 'current' + package.suffix)
+        tar.add(package, package.name if core else 'current' + package.suffix)
+        if core:
+            tar.add(ROOT / 'install.sh', 'install.sh')
         tar.add(ROOT / 'packaging/openwrt/adshield-r4.pem', 'keys/adshield-r4.pem')
     machines = []
     a, b = socket.socketpair()
@@ -137,13 +172,20 @@ def exercise(tmp, package):
             machines.append(client)
             router.boot()
             client.boot()
-            client.run('sleep 12; cd /tmp && tar xf /dev/vdb && /etc/init.d/dnsmasq stop')
+            client.run('sleep 24; cd /tmp && tar xf /dev/vdb && /etc/init.d/dnsmasq stop && sleep 3')
             def address(ip):
                 client.run('ip -4 addr flush dev br-lan && ip addr add 192.168.1.' + ip +
                            '/24 dev br-lan && ip route add default via 192.168.1.1')
             address('22')
             router.run('cd /tmp && tar xf /dev/vdb && sha256sum /etc/config/network /etc/config/dhcp '
                        '/etc/config/firewall > config.sha')
+            if core:
+                opts = ' --core ./' + package.name + ' '
+                router.run('! sh install.sh install' + opts + '0' * 64 + ' && test ! -e /usr/sbin/adshield')
+                router.run('sh install.sh check' + opts + digest + ' && test ! -e /usr/sbin/adshield')
+                router.run('sh install.sh install' + opts + digest + ' && ! sh install.sh uninstall && '
+                           'test ! -e /etc/adshield/admin.json && ! netstat -lntu | grep :8088')
+                return dns_link(router, client)
             router.run('apk --no-network --keys-dir /tmp/keys add ./current.apk' if apk else
                        'opkg install ./current.ipk')
             if '--dns-link' in sys.argv:
