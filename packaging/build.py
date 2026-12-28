@@ -43,12 +43,12 @@ def run(*args, **kwargs):
                           text=True, **kwargs).stdout
 
 
-def build_go(arch, out):
+def build_go(arch, out, core=False):
     env = dict(os.environ, GOOS='linux', GOARCH=arch, GOARM='7', GOMIPS='softfloat',
                GOAMD64='v1', GOARM64='v8.0', CGO_ENABLED='0')
     out.parent.mkdir(parents=True, exist_ok=True)
     run('go', 'build', '-trimpath', '-buildvcs=false', '-ldflags=-s -w -buildid=',
-        '-o', out, '.', env=env)
+        *(['-tags', 'dnscore'] if core else []), '-o', out, '.', env=env)
 
 
 def check_go(path, arch):
@@ -110,10 +110,11 @@ def tar(root, prefix='.'):
     return raw.getvalue()
 
 
-def openwrt_tree(root, binary):
+def openwrt_tree(root, binary, core=False):
     write(root/'usr/sbin/adshield', binary.read_bytes(), 0o755)
     write(root/'etc/init.d/adshield', (SRC/'openwrt/adshield.init').read_bytes(), 0o755)
-    write(root/'usr/share/adshield/manage.sh', (SRC/'openwrt/manage.sh').read_bytes(), 0o755)
+    if not core:
+        write(root/'usr/share/adshield/manage.sh', (SRC/'openwrt/manage.sh').read_bytes(), 0o755)
     write(root/'usr/share/adshield/lan.sh', (SRC/'openwrt/lan.sh').read_bytes(), 0o755)
     notices(root/'usr/share/adshield/licenses')
     # Root ACL and parent directories must not be private on the target.
@@ -123,9 +124,16 @@ def openwrt_tree(root, binary):
         os.utime(p, (EPOCH, EPOCH))
 
 
-def make_ipk(t, tree, arch, out):
+def description(pkg):
+    if pkg == 'adshield-core':
+        return 'AdShield DNS filter with local allow and block lists'
+    return 'AdShield DNS policy service with a local web console'
+
+
+def make_ipk(t, tree, arch, out, pkg="adshield"):
     control, outer = t/'control', t/'outer'
-    content = f'''Package: adshield
+    conflict = "Conflicts: adshield\n" if pkg == "adshield-core" else ""
+    content = f'''Package: {pkg}
 Version: {VER}
 Architecture: {arch}
 Maintainer: AdShield contributors
@@ -133,7 +141,7 @@ Section: net
 Priority: optional
 License: MIT
 Installed-Size: {sum(p.stat().st_size for p in tree_files(tree))}
-Description: AdShield DNS policy service with a local web console
+{conflict}Description: {description(pkg)}
 '''
     write(control/'control', content)
     for name in ['postinst', 'prerm']:
@@ -153,12 +161,15 @@ Description: AdShield DNS policy service with a local web console
                             f'Invalid IPK entry {p}')
 
 
-def make_apk(t, tree, arch, out):
+def make_apk(t, tree, arch, out, pkg="adshield"):
     args = ['apk', 'mkpkg', '--xattrs=no', '--files', tree, '--output', out]
-    for field in ['name:adshield','version:'+VER,'arch:'+arch,'license:MIT',
-                  'origin:adshield','maintainer:AdShield contributors',
-                  'description:AdShield DNS policy service with a local web console']:
+    for field in ['name:'+pkg,'version:'+VER,'arch:'+arch,'license:MIT',
+                  'origin:'+pkg,'maintainer:AdShield contributors',
+                  'description:'+description(pkg)]:
         args.extend(['--info', field])
+    if pkg == 'adshield-core':
+        args.extend(['--info', 'depends:!adshield'])
+        require(os.environ.get('APK_SIGN_KEY'), 'APK_SIGN_KEY required for core APK')
     post = SRC/'openwrt/postinst'
     upgrade = t/'post-upgrade'
     write(upgrade, post.read_text().replace('#!/bin/sh', '#!/bin/sh\nexport PKG_UPGRADE=1'), 0o755)
@@ -168,7 +179,13 @@ def make_apk(t, tree, arch, out):
     if os.environ.get('APK_SIGN_KEY'):
         args.extend(['--sign-key', os.environ['APK_SIGN_KEY']])
     run(*args)
-    run('apk', 'verify', '--allow-untrusted', out)
+    if pkg == 'adshield-core':
+        keys = t/'keys'
+        keys.mkdir()
+        write(keys/'adshield-r4.pem', (SRC/'openwrt/adshield-r4.pem').read_bytes())
+        run('apk', '--no-network', '--keys-dir', keys, 'verify', out)
+    else:
+        run('apk', 'verify', '--allow-untrusted', out)
     dump = run('apk', 'adbdump', out)
     require('arch: '+arch in dump and 'xattrs:' not in dump and 'post-install:' in dump
             and 'pre-deinstall:' in dump and 'post-upgrade:' in dump, 'Bad APK metadata')
@@ -176,7 +193,7 @@ def make_apk(t, tree, arch, out):
     require(owners and set(owners) == {'root'}, 'Build with fakeroot for root-owned APK files')
 
 
-def install_test(t, tree, arch, out):
+def install_test(t, tree, arch, out, pkg="adshield"):
     root = t/'offline'
     root.mkdir()
     if out.suffix == '.apk':
@@ -185,7 +202,7 @@ def install_test(t, tree, arch, out):
         if os.geteuid() != 0:
             cmd.append('--usermode')
         run(*cmd, '--initdb', 'add', out)
-        remove = [x for x in cmd if x != "--usermode"] + ["del", "adshield"]
+        remove = [x for x in cmd if x != "--usermode"] + ["del", pkg]
     else:
         for directory in ['var/lock', 'usr/lib/opkg/info', 'tmp', 'etc/opkg']:
             (root/directory).mkdir(parents=True, exist_ok=True)
@@ -193,7 +210,7 @@ def install_test(t, tree, arch, out):
         write(cfg, f'dest root /\narch all 1\narch {arch} 100\n')
         cmd = [os.environ.get('OPKG', 'opkg'), '-f', cfg, '-o', root, '-t', root/'tmp']
         run(*cmd, 'install', out)
-        remove = [*cmd, 'remove', 'adshield']
+        remove = [*cmd, 'remove', pkg]
     for p in tree_files(tree):
         installed = root/p.relative_to(tree)
         require(installed.read_bytes() == p.read_bytes(), f'Mismatch: {installed}')
@@ -208,33 +225,41 @@ def install_test(t, tree, arch, out):
     print(f'{arch}/{out.name}: offline install, bytes, mode, removal and state retention OK', flush=True)
 
 
-def package(t, fmt, arch, binary, outdir, test_install):
-    name = f'adshield_{VER}_{arch}.ipk' if fmt == 'ipk' else f'adshield-{VER}.apk'
+def package(t, fmt, arch, binary, outdir, test_install, core=False):
+    pkg = 'adshield-core' if core else 'adshield'
+    name = f'{pkg}_{VER}_{arch}.ipk' if fmt == 'ipk' else f'{pkg}-{VER}.apk'
+    if core and fmt == 'apk':
+        name = f'{pkg}-{arch}-{VER}.apk'
     dest = outdir/'openwrt'/arch/name
     dest.parent.mkdir(parents=True, exist_ok=True)
     temp = t/(arch+'-'+fmt)
     tree = temp/'tree'
-    openwrt_tree(tree, binary)
+    openwrt_tree(tree, binary, core)
     if fmt == 'ipk':
-        make_ipk(temp, tree, arch, dest)
+        make_ipk(temp, tree, arch, dest, pkg)
     else:
-        make_apk(temp, tree, arch, dest)
+        make_apk(temp, tree, arch, dest, pkg)
     if test_install:
-        install_test(temp, tree, arch, dest)
+        install_test(temp, tree, arch, dest, pkg)
     return dest
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--core', action='store_true', help='Build local-rule DNS packages only')
     parser.add_argument('--binaries', type=Path, help='Reuse linux-GOARCH/adshield in this directory')
     parser.add_argument('--out', type=Path, default=ROOT/'dist')
     parser.add_argument('--formats', nargs='+', choices=['apk','ipk'],
                         default=['apk','ipk'])
-    parser.add_argument('--arches', nargs='+', choices=sorted(ELF), default=sorted(ELF))
+    parser.add_argument('--arches', nargs='+', choices=sorted(ELF))
     parser.add_argument('--test-install', action='store_true', help='Run offline package-manager tests')
     parser.add_argument('--jobs', type=int, default=3)
     args = parser.parse_args()
-    out = args.out.resolve()
+    if args.core:
+        if args.binaries or set(args.arches or []) - {'amd64', 'arm64'}:
+            parser.error('--core builds from source for amd64 and arm64 only')
+        args.arches = args.arches or ['amd64', 'arm64']
+    out = args.out.resolve() / ('core' if args.core else '')
     out.mkdir(parents=True, exist_ok=True)
     for p in (SRC/'openwrt').glob('*'):
         if p.is_file():
@@ -242,10 +267,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix='adshield-') as temp:
         t = Path(temp)
         bins = {}
-        for cpu in sorted(set(args.arches)):
+        for cpu in sorted(set(args.arches or ELF)):
             binary = (args.binaries or t).resolve()/('linux-'+cpu)/'adshield'
             if not args.binaries:
-                build_go(cpu, binary)
+                build_go(cpu, binary, args.core)
             check_go(binary, cpu)
             bins[cpu] = binary
         files = []
@@ -254,10 +279,10 @@ def main():
             for fmt in set(args.formats):
                 for arch, cpu in TARGETS.items():
                     if cpu in bins:
-                        tasks.append(pool.submit(package, t, fmt, arch, bins[cpu], out, args.test_install))
+                        tasks.append(pool.submit(package, t, fmt, arch, bins[cpu], out, args.test_install, args.core))
             files.extend(job.result() for job in tasks)
-        p = out/'openwrt/manage.sh'
-        write(p, (SRC/'openwrt/manage.sh').read_bytes(), 0o755)
+        p = out/('install.sh' if args.core else 'openwrt/manage.sh')
+        write(p, (ROOT/'install.sh' if args.core else SRC/'openwrt/manage.sh').read_bytes(), 0o755)
         files.append(p)
         require(files, 'No requested packages apply to this CPU')
         write(out/'SHA256SUMS', manifest(out, files))
