@@ -598,6 +598,13 @@ func (p *policy) refreshMembership() {
 		}
 	}
 	p.uniqueDomains = 0
+	if p.local != nil {
+		for _, v := range p.local.rows {
+			if v.hash>>40&localBlock != 0 && p.unified.lookup(v.name, v.hash&hashMask)&p.enabled == 0 {
+				p.uniqueDomains++
+			}
+		}
+	}
 	for _, v := range p.unified.rows {
 		if (v.hash>>40)&p.enabled != 0 {
 			p.uniqueDomains++

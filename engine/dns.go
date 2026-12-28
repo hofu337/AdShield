@@ -17,6 +17,9 @@ import (
 )
 
 func (e *Engine) Start(listen string) error {
+	if e.core && e.live.Load().local == nil {
+		return invalid
+	}
 	addr, err := netip.ParseAddrPort(listen)
 	if err != nil || listen == e.upstream.Load().(string) || len(e.servers) != 0 || e.ctx.Err() != nil || !local(addr.Addr()) {
 		return invalid
@@ -611,7 +614,15 @@ func (p *policy) decide(n string, now int64) decision {
 	// the upstream parent walk only for explicitly configured tree rules.
 	var manual Rule
 	auto := ""
+	localDeny := false
 	for key := n; strings.Contains(key, "."); {
+		if p.local != nil {
+			mask := p.local.lookup(key, fnv40(key))
+			if mask&localAllow != 0 {
+				return decision{hit: "local allow"}
+			}
+			localDeny = localDeny || mask&localBlock != 0
+		}
 		if r, ok := p.White[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
 			return decision{hit: r.Batch + " " + key}
 		}
@@ -626,6 +637,9 @@ func (p *policy) decide(n string, now int64) decision {
 	}
 	if manual.Domain != "" {
 		return decision{block: true, hit: manual.Batch + " " + manual.Domain}
+	}
+	if localDeny {
+		return decision{block: true, hit: "local block"}
 	}
 	if protected[n] {
 		return decision{protected: true}

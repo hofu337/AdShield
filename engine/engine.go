@@ -48,6 +48,7 @@ type Engine struct {
 	advice   chan []string
 	slots    chan struct{}
 	low      bool
+	core     bool
 	// tx serializes configuration commits. The DNS path reads immutable
 	// snapshots and never waits on storage, downloads or model requests.
 	tx          sync.Mutex
@@ -74,6 +75,7 @@ type policy struct {
 	White         map[string]Rule
 	Feeds         []feed
 	unified       *index
+	local         *index
 	uniqueDomains int
 	enabled       uint64
 
@@ -112,13 +114,22 @@ func newPolicy() *policy {
 	return &policy{Black: map[string]Rule{}, White: map[string]Rule{}, Auto: true, Feeds: defaults()}
 }
 func New(dir, upstream string) (*Engine, error) {
+	return newEngine(dir, upstream, false)
+}
+
+// NewCore uses only explicit local rules. Load both files before binding DNS.
+func NewCore(dir, upstream string) (*Engine, error) {
+	return newEngine(dir, upstream, true)
+}
+
+func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	if !usable(upstream) {
 		return nil, invalid
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	e := &Engine{dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
+	e := &Engine{core: core, dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		var kb uint64
 		if _, err = fmt.Sscanf(string(b), "MemTotal: %d", &kb); err == nil && kb <= 262144 {
@@ -135,7 +146,9 @@ func New(dir, upstream string) (*Engine, error) {
 	e.upstream.Store(upstream)
 	e.trial.Store("")
 	p := newPolicy()
-	if b, err := os.ReadFile(e.path("policy.json")); err == nil {
+	if core {
+		p.Feeds, p.Auto = nil, false
+	} else if b, err := os.ReadFile(e.path("policy.json")); err == nil {
 		if err = json.Unmarshal(b, &p); err != nil {
 			return nil, err
 		}
@@ -150,10 +163,12 @@ func New(dir, upstream string) (*Engine, error) {
 	e.pauses.Store(&map[string]int64{})
 	e.restoreStats()
 	e.ctx, e.cancel = context.WithCancel(context.Background())
-	e.wg.Add(3)
-	go e.maintain()
-	go e.refresh()
-	go e.analyze()
+	if !core {
+		e.wg.Add(3)
+		go e.maintain()
+		go e.refresh()
+		go e.analyze()
+	}
 	return e, nil
 }
 func (e *Engine) path(base string) string { return filepath.Join(e.dir, base) }
@@ -200,7 +215,8 @@ func (e *Engine) Restore(b json.RawMessage) error {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return invalid
 	}
-	p.labels, p.aiLimit = e.live.Load().labels, e.live.Load().aiLimit
+	old := e.live.Load()
+	p.labels, p.aiLimit, p.local = old.labels, old.aiLimit, old.local
 	if err := e.validate(&p); err != nil {
 		return err
 	}
