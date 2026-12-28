@@ -198,7 +198,7 @@ func TestAliasLearnsVerifiedTargetOnly(t *testing.T) {
 	}
 	m := chainMessage(t, dns.TypeA, "store.example.org. 60 IN CNAME ads.example.com.", "ads.example.com. 60 IN A 8.8.8.8")
 	now := time.Now()
-	e.account(now, "127.0.0.1", "store.example.org", true, p.aliasDecision(m, now.Unix(), clientRules{}), false)
+	e.account(now, "127.0.0.1", "store.example.org", true, p.aliasDecision(m, now.Unix(), clientRules{}), "")
 	e.flushLearned()
 	p = e.live.Load()
 	if len(p.Black) != 1 || p.Black["ads.example.com"].Source != "subscription" || p.decide("store.example.org", 1).block {

@@ -109,7 +109,7 @@ func TestObserverEvidenceAndUndo(t *testing.T) {
 		if d.block != (n == "ads.domain.test" || n == "foo.domain.test") {
 			t.Fatal("protection", n)
 		}
-		e.account(now, "192.168.7.7", n, true, d, false)
+		e.account(now, "192.168.7.7", n, true, d, "")
 	}
 	e.flushLearned()
 	live := e.live.Load()
@@ -150,7 +150,7 @@ func TestAdvice(t *testing.T) {
 	got := make(chan []string, 1)
 	e.SetAdvisor(func(in []string) string { got <- in; return "ad" })
 	for _, name := range []string{"ads.example.com", "private.local", "pay.test", "login.example.com", "ads.home.arpa", "candidate.test"} {
-		e.account(time.Now(), "127.0.0.1", name, true, decision{}, false)
+		e.account(time.Now(), "127.0.0.1", name, true, decision{}, "")
 	}
 	send(t, e, "observe", `{"action":"stop"}`)
 	select {
@@ -211,7 +211,7 @@ func TestStatsAndLogs(t *testing.T) {
 	if len(e.log) > 0 {
 		t.Fatal("logs")
 	}
-	e.account(time.Now(), "127.0.0.1", "ads.test.cn", true, decision{block: true}, false)
+	e.account(time.Now(), "127.0.0.1", "ads.test.cn", true, decision{block: true}, "")
 	send(t, e, "browserHit", `{"count":5,"device":"127.0.0.1"}`)
 	for _, period := range []string{"live", "24h", "7d", "30d"} {
 		out := send(t, e, "trend", fmt.Sprintf(`{"period":"%s","device":"127.0.0.1","region":"all"}`, period)).(map[string]any)["points"].([]point)
@@ -244,7 +244,7 @@ func TestConcurrentUpdates(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < 100; j++ {
 				d := e.live.Load().decide("ads.test", time.Now().Unix())
-				e.account(time.Now(), "127.0.0.1", "ads.test", true, d, false)
+				e.account(time.Now(), "127.0.0.1", "ads.test", true, d, "")
 				_ = e.summary()
 			}
 		}()
@@ -468,7 +468,7 @@ func TestSearchHitsAndPagination(t *testing.T) {
 	e := fresh(t)
 	send(t, e, "rule", `{"kind":"black","action":"add","domains":["ads.b.test","ads.a.test","other.test"]}`)
 	n := "ads.b.test"
-	e.account(time.Now(), "192.168.0.3", n, true, e.live.Load().decide(n, time.Now().Unix()), false)
+	e.account(time.Now(), "192.168.0.3", n, true, e.live.Load().decide(n, time.Now().Unix()), "")
 	out := send(t, e, "rules", `{"kind":"black","offset":1,"limit":1,"search":"ADS."}`).(map[string]any)
 	rs := out["items"].([]Rule)
 	if out["total"] != 2 || len(rs) != 1 || rs[0].Domain != n || rs[0].Hits != 1 {
@@ -482,7 +482,7 @@ func TestDeviceAndAuto(t *testing.T) {
 	e := fresh(t)
 	send(t, e, "observe", `{"action":"auto","auto":false}`)
 	send(t, e, "observe", `{"action":"device","device":"192.168.1.2"}`)
-	capture := func(ip string) { e.account(time.Now(), ip, "ads.example.com", true, decision{}, false) }
+	capture := func(ip string) { e.account(time.Now(), ip, "ads.example.com", true, decision{}, "") }
 	capture("192.168.1.2")
 	send(t, e, "observe", `{"action":"start"}`)
 	send(t, e, "observe", `{"action":"mark"}`)
@@ -512,14 +512,14 @@ func TestClientEvidence(t *testing.T) {
 	e.stats.Requests = 321
 	e.stats.Total = 30
 	check(0, 0, 0)
-	e.account(now, "127.0.0.1", "example.org", true, decision{}, false)
-	e.account(now, "::1", "example.org", true, decision{}, false)
-	e.account(now, "192.168.1.10", "example.org", false, decision{}, false)
-	e.account(now, "192.168.1.11", "example.org", true, decision{}, true)
+	e.account(now, "127.0.0.1", "example.org", true, decision{}, "")
+	e.account(now, "::1", "example.org", true, decision{}, "")
+	e.account(now, "192.168.1.10", "example.org", false, decision{}, "")
+	e.account(now, "192.168.1.11", "example.org", true, decision{}, "TRANSPORT")
 	check(now.Unix(), 0, 0)
-	e.account(now, "192.168.1.12", "example.org", true, decision{}, false)
+	e.account(now, "192.168.1.12", "example.org", true, decision{}, "")
 	check(now.Unix(), now.Unix(), 0)
-	e.account(now, "fd00::2", "ads.example.org", true, decision{block: true}, false)
+	e.account(now, "fd00::2", "ads.example.org", true, decision{block: true}, "")
 	check(now.Unix(), now.Unix(), now.Unix())
 }
 

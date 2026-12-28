@@ -110,7 +110,7 @@ func TestPendingPromotion(t *testing.T) {
 		if err := e.commit(p); err != nil {
 			t.Fatal(err)
 		}
-		e.account(now.Add(time.Duration(i)*time.Second), "127.0.0.1", n, true, p.decide(n, 1), false)
+		e.account(now.Add(time.Duration(i)*time.Second), "127.0.0.1", n, true, p.decide(n, 1), "")
 	}
 	e.flushLearned()
 	b := e.summary().(map[string]any)["observe"].(batch)

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"maps"
 	"net/netip"
 	"os"
 	"slices"
@@ -14,11 +15,39 @@ type entry struct {
 	Category string `json:"category"`
 	Message  string `json:"message"`
 }
-type counters struct {
-	Total, Today, Requests, Browser uint64
-	Day                             string
-	Hits                            map[string]uint64
+
+// DNSCounters counts completed listener requests. Traffic bypassing the
+// listener cannot be measured here. Internal probes are deliberately excluded.
+type DNSCounters struct {
+	Requests  uint64            `json:"requests"`
+	Total     uint64            `json:"total"`
+	Today     uint64            `json:"today"`
+	Unmatched uint64            `json:"unmatched"`
+	Excluded  uint64            `json:"excluded"`
+	DNSErrors map[string]uint64 `json:"dnsErrors"`
 }
+type counters struct {
+	DNSCounters
+	Browser uint64
+	Day     string
+	Hits    map[string]uint64
+}
+
+func (e *Engine) dnsStatsLocked() DNSCounters {
+	s := e.stats.DNSCounters
+	s.DNSErrors = maps.Clone(s.DNSErrors)
+	if time.Now().Format(time.DateOnly) != e.stats.Day {
+		s.Today = 0
+	}
+	return s
+}
+
+func (e *Engine) DNSStats() DNSCounters {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.dnsStatsLocked()
+}
+
 type counts struct{ DNS, Browser, Observed uint32 }
 type bucket struct {
 	Time    int64
@@ -86,6 +115,9 @@ func (e *Engine) restoreStats() {
 			e.Log("error", "invalid totals file")
 		}
 	}
+	if e.stats.DNSErrors == nil {
+		e.stats.DNSErrors = map[string]uint64{}
+	}
 	if e.stats.Hits == nil {
 		e.stats.Hits = map[string]uint64{}
 	}
@@ -104,6 +136,7 @@ func (e *Engine) saveStats() {
 	}
 	e.stats.Hits = current
 	state := persisted{Stats: e.stats, History: map[string][]bucket{}}
+	state.Stats.DNSErrors = maps.Clone(e.stats.DNSErrors)
 	state.Stats.Hits = map[string]uint64{}
 	for k, v := range current {
 		state.Stats.Hits[k] = v
@@ -155,10 +188,7 @@ func (e *Engine) summary() any {
 	b.Auto = p.Auto
 	b.Device = p.Device
 	b.Domains = slices.Clone(b.Domains)
-	today := e.stats.Today
-	if time.Now().Format(time.DateOnly) != e.stats.Day {
-		today = 0
-	}
+	stats := e.dnsStatsLocked()
 	ips := []string{}
 	var direct, localOnly, blocked, localBlock int64
 	for ip, history := range e.history {
@@ -177,7 +207,8 @@ func (e *Engine) summary() any {
 	slices.Sort(ips)
 	return map[string]any{
 		"lastClientDNS": direct, "lastLocalDNS": localOnly, "lastLocalBlock": localBlock, "lastClientBlock": blocked, "sampleTime": time.Now().Unix(),
-		"total": e.stats.Total, "requests": e.stats.Requests, "today": today, "browser": e.stats.Browser, "black": len(p.Black), "white": len(p.White), "subscriptions": len(p.Feeds), "updated": p.Updated, "devices": ips, "pauses": e.activePauses(time.Now().Unix()), "observe": b}
+		"unmatched": stats.Unmatched, "excluded": stats.Excluded, "dnsErrors": stats.DNSErrors,
+		"total": stats.Total, "requests": stats.Requests, "today": stats.Today, "browser": e.stats.Browser, "black": len(p.Black), "white": len(p.White), "subscriptions": len(p.Feeds), "updated": p.Updated, "devices": ips, "pauses": e.activePauses(time.Now().Unix()), "observe": b}
 }
 func region(n string) string {
 	suffix := n[strings.LastIndexByte(n, '.')+1:]
@@ -190,7 +221,19 @@ func region(n string) string {
 		return "unknown"
 	}
 }
-func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, failed bool) {
+
+var dnsReasons = map[string]string{
+	"TIMEOUT":        "上游超时，请检查 DNS 上游和网络连通性",
+	"REFUSED":        "上游拒绝查询，请核对访问权限",
+	"SERVFAIL":       "上游解析失败，请检查上游服务器",
+	"BUSY":           "并发已满或同名请求过多，请检查 DNS 转发环路",
+	"TRANSPORT":      "上游通信失败，请核对地址、端口及传输协议",
+	"INVALID_REPLY":  "上游响应与查询不符，已丢弃",
+	"UPSTREAM_ERROR": "上游返回其他错误，请检查 DNS 响应码",
+	"WRITE_FAILED":   "无法向客户端发送响应，请检查连接",
+}
+
+func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, failure string) {
 	now := t.Unix()
 	day := t.Format(time.DateOnly)
 	e.mu.Lock()
@@ -200,27 +243,43 @@ func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, f
 		e.stats.Today = 0
 	}
 	e.stats.Requests++
-	if d.hit != "" {
-		e.stats.Hits[d.hit]++
-	}
 	blocked, observed := 0, 0
-	if d.block {
+	if failure != "" {
+		e.stats.DNSErrors[failure]++
+	} else if d.block {
 		e.stats.Total++
 		e.stats.Today++
 		blocked = 1
-		e.logLocked("block", ip+" "+n)
-	} else if failed {
-		e.logLocked("error", "dns "+ip+" "+n)
 	} else {
+		if !filtered && !d.protected {
+			e.stats.Excluded++
+		} else if filtered && n != "" && !d.protected && !d.scoped && d.hit == "" {
+			e.stats.Unmatched++
+		}
+	}
+	// The command-line core needs totals only. Avoid retaining client
+	// addresses and allocating per-device charts or a domain log.
+	if e.core {
+		return
+	}
+	switch {
+	case failure != "":
+		e.logLocked("error", "dns "+failure+" "+ip+" "+n+" "+dnsReasons[failure])
+	case d.block:
+		e.logLocked("block", ip+" "+n)
+	default:
 		e.logLocked("dns", ip+" "+n)
 	}
-	if filtered && !failed && !d.scoped {
+	if failure == "" && d.hit != "" {
+		e.stats.Hits[d.hit]++
+	}
+	if filtered && failure == "" && !d.scoped {
 		observed = e.capture(now, ip, n, d)
 	}
 	e.record(now, ip, region(n), blocked, 0, observed)
 	if s := e.history[ip]; s != nil && ip != "" {
 		s.activity.Seen = max(s.activity.Seen, now)
-		if !failed && filtered && n != "" {
+		if failure == "" && filtered && n != "" {
 			s.activity.Filtered = max(s.activity.Filtered, now)
 			if d.block {
 				s.activity.Blocked = max(s.activity.Blocked, now)

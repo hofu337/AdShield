@@ -207,12 +207,12 @@ func BenchmarkDNSForward(b *testing.B) {
 			if mode == "cache" {
 				client = "10.0.0.1"
 			}
-			if e.forward(q, false, client) == nil {
+			if m, failure := e.forward(q, false, client); m == nil || failure != "" {
 				b.Fatal("warmup")
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if e.forward(q, false, client) == nil {
+				if m, failure := e.forward(q, false, client); m == nil || failure != "" {
 					b.Fatal("query failed")
 				}
 			}

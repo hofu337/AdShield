@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -65,6 +66,25 @@ func (e *Engine) StartPeer() error {
 // trigger a restart loop.
 func (e *Engine) ListenerLost() <-chan struct{} { return e.listenerLost }
 
+// A stalled TCP reader must not hold a forwarding slot or prevent shutdown.
+// The DNS library sets deadlines on accepted reads but writes directly to Conn.
+type boundedListener struct{ net.Listener }
+type boundedConn struct{ net.Conn }
+
+func (l boundedListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return boundedConn{c}, nil
+}
+func (c boundedConn) Write(b []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(b)
+}
+
 func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error {
 	tcp, err := net.Listen("tcp", listen)
 	if err != nil {
@@ -77,7 +97,7 @@ func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error
 	}
 	servers := []*dns.Server{
 		{Handler: handler, Net: "udp", PacketConn: udp, UDPSize: 4096},
-		{Handler: handler, Net: "tcp", Listener: netutil.LimitListener(tcp, cap(e.slots)), ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
+		{Handler: handler, Net: "tcp", Listener: boundedListener{netutil.LimitListener(tcp, cap(e.slots))}, ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
 	}
 	for _, srv := range servers {
 		started := make(chan error, 2)
@@ -139,7 +159,7 @@ func blocked(q *dns.Msg) *dns.Msg {
 
 // Each upstream exchange owns a connected socket. Use a fresh ID on the wire and
 // verify the complete question before restoring the client ID.
-func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient string) *dns.Msg {
+func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient string) (*dns.Msg, string) {
 	addr := e.upstream.Load().(string)
 	if e.Gateway != nil {
 		if wan := e.Gateway(); wan != "" {
@@ -149,7 +169,7 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient string) *dns.Msg {
 	slot, key := e.cacheSlot(q, cacheClient, addr, tcp)
 	if slot != nil {
 		if m := slot.Load().lookup(key, q.Id, time.Now()); m != nil {
-			return m
+			return m, ""
 		}
 	}
 	// Bound recursive fan-out even when an administrator manually points
@@ -163,7 +183,7 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient string) *dns.Msg {
 		}
 		if e.flights[key] >= 4 {
 			e.flightMu.Unlock()
-			return nil
+			return nil, "BUSY"
 		}
 		e.flights[key]++
 		e.flightMu.Unlock()
@@ -180,30 +200,52 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient string) *dns.Msg {
 	defer cancel()
 	copyQ := q.Copy()
 	copyQ.Id = dns.Id()
-	c := dns.Client{Net: "udp", Timeout: 2 * time.Second, UDPSize: 4096}
+	// ExchangeContext applies its deadline to the dial and both socket operations.
+	// Do not let a client's EDNS size reserve up to 64 KiB per upstream query.
+	c := dns.Client{Net: "udp", Timeout: 2 * time.Second, UDPSize: 1232}
 	if tcp {
 		c.Net = "tcp"
+	} else if opt := copyQ.IsEdns0(); opt != nil {
+		opt.SetUDPSize(min(1232, max(512, opt.UDPSize())))
 	}
 	for {
-		m, _, err := c.ExchangeContext(ctx, copyQ, addr)
-		if err != nil || !m.Response || m.Opcode != dns.OpcodeQuery || m.Id != copyQ.Id || len(m.Question) != 1 {
-			return nil
+		attempt, stop := context.WithTimeout(ctx, 2*time.Second)
+		m, _, err := c.ExchangeContext(attempt, copyQ, addr)
+		stop()
+		if err != nil {
+			var netErr net.Error
+			if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
+				return nil, "TIMEOUT"
+			}
+			return nil, "TRANSPORT"
+		}
+		if m == nil || !m.Response || m.Opcode != dns.OpcodeQuery || m.Id != copyQ.Id || len(m.Question) != 1 {
+			return nil, "INVALID_REPLY"
 		}
 		a, b := q.Question[0], m.Question[0]
 		if a.Qtype != b.Qtype || a.Qclass != b.Qclass || !strings.EqualFold(a.Name, b.Name) {
-			return nil
+			return nil, "INVALID_REPLY"
 		}
 		if m.Truncated && c.Net == "udp" {
 			c.Net = "tcp"
 			continue
 		}
 		m.Id = q.Id
+		switch m.Rcode {
+		case dns.RcodeRefused:
+			return m, "REFUSED"
+		case dns.RcodeServerFailure:
+			return m, "SERVFAIL"
+		case dns.RcodeSuccess, dns.RcodeNameError:
+		default:
+			return m, "UPSTREAM_ERROR"
+		}
 		if slot != nil {
 			if entry := cacheAnswer(key, m); entry != nil {
 				slot.Store(entry)
 			}
 		}
-		return m
+		return m, ""
 	}
 }
 
@@ -274,13 +316,6 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeRefused))
 		return
 	}
-	select {
-	case e.slots <- struct{}{}:
-		defer func() { <-e.slots }()
-	default:
-		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeServerFailure))
-		return
-	}
 	// A fresh nonce proves the path through dnsmasq without polluting counters.
 	if e.Gateway != nil && client.Addr().IsLoopback() && q.Question[0].Qtype == dns.TypeTXT &&
 		strings.HasSuffix(strings.ToLower(q.Question[0].Name), ".adshield-check.example.com.") {
@@ -297,17 +332,28 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	name := host(q.Question[0].Name)
 	ip := client.Addr().Unmap().String()
 	now := time.Now()
+	tcp := w.RemoteAddr().Network() == "tcp"
+	diagnostic := e.probe.Load()
+	if diagnostic != nil && (tcp || diagnostic.source != client || diagnostic.id != q.Id || diagnostic.question != q.Question[0]) {
+		diagnostic = nil
+	}
+	select {
+	case e.slots <- struct{}{}:
+		defer func() { <-e.slots }()
+	default:
+		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeServerFailure))
+		if diagnostic == nil {
+			e.account(now, ip, name, false, decision{}, "BUSY")
+		}
+		return
+	}
 	filtered := e.filterClient(ip, client.Addr().IsLoopback(), now.Unix())
 	result := decision{}
 	if name != "" && filtered {
 		p := e.live.Load()
 		result = p.clientDecision(name, now.Unix(), p.Clients[ip])
 	}
-	tcp := w.RemoteAddr().Network() == "tcp"
-	diagnostic := e.probe.Load()
-	if diagnostic != nil && (tcp || diagnostic.source != client || diagnostic.id != q.Id || diagnostic.question != q.Question[0]) {
-		diagnostic = nil
-	}
+	var failure string
 	var reply *dns.Msg
 	if result.block {
 		reply = blocked(q)
@@ -316,8 +362,8 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		if diagnostic != nil || name == "" {
 			cacheClient = ""
 		}
-		reply = e.forward(q, tcp, cacheClient)
-		if reply != nil && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 0 {
+		reply, failure = e.forward(q, tcp, cacheClient)
+		if failure == "" && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 0 {
 			// Re-read policy after the upstream round trip. An allow rule
 			// added during that wait must also exempt the entire alias path.
 			p := e.live.Load()
@@ -327,8 +373,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 			}
 		}
 	}
-	failure := reply == nil
-	if failure {
+	if reply == nil {
 		reply = new(dns.Msg).SetRcode(q, dns.RcodeServerFailure)
 	}
 	if !tcp {
@@ -344,14 +389,14 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		return
 	}
 	if err := w.WriteMsg(reply); err != nil {
-		failure = true
+		failure = "WRITE_FAILED"
 	}
 	// A protected name bypasses automatic blocking immediately. Only a
 	// positive address answer may qualify it for persistent allow-listing.
 	if result.protected && !positiveAddress(reply) {
 		filtered = false
 	}
-	e.account(now, ip, name, filtered, result, failure)
+	e.account(time.Now(), ip, name, filtered, result, failure)
 }
 
 // Only follow IN records reachable from the question. Do not infer a
