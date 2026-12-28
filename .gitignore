@@ -1,4 +1,4 @@
-# Local runtime state and build artifacts
+# Local credentials, DNS state and generated packages stay outside Git.
 /private/
 /adshield
 /packages/

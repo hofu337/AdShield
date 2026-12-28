@@ -1,5 +1,5 @@
 // Run from any directory with node --test web/_test.mjs. Not embedded by Go.
-// Tests only pure presentation logic. Never contacts a router or tests actual DNS.
+// These tests cover presentation only. Check UDP and TCP forwarding separately.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
