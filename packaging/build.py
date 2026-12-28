@@ -197,8 +197,12 @@ def install_test(t, tree, arch, out, pkg="adshield"):
     root = t/'offline'
     root.mkdir()
     if out.suffix == '.apk':
-        cmd = ['apk', '--root', root, '--arch', arch, '--no-network', '--allow-untrusted',
-               '--no-scripts']
+        cmd = ['apk', '--root', root, '--arch', arch, '--no-network', '--no-scripts']
+        if pkg == 'adshield-core':
+            # Use the same key as the real router, including the offline install.
+            cmd.extend(['--keys-dir', t/'keys'])
+        else:
+            cmd.append('--allow-untrusted')
         if os.geteuid() != 0:
             cmd.append('--usermode')
         run(*cmd, '--initdb', 'add', out)
