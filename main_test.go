@@ -252,3 +252,21 @@ func TestDashboardAndResponseErrors(t *testing.T) {
 		t.Fatal("serialization failure reported as successful")
 	}
 }
+
+func TestLoopbackPeerIsNotAnUpstream(t *testing.T) {
+	s := settings{Web: "127.0.0.1:8088", DNS: "127.0.0.1:5354", Upstream: "127.0.0.1:53", Mode: "dnsmasq", Refresh: 5, Limit: 100}
+	if !s.canLink() || !s.valid() {
+		t.Fatal("default link rejected")
+	}
+	for _, up := range []string{"[::1]:5354", "[::ffff:127.0.0.1]:5354", "127.0.0.1:5354"} {
+		s.Upstream = up
+		if s.canLink() || s.valid() {
+			t.Fatal("recursive upstream", up)
+		}
+	}
+	s.Upstream = "127.0.0.1:53"
+	s.Trial = "192.168.1.7"
+	if s.canLink() {
+		t.Fatal("single client trial must not enable network-wide forwarding")
+	}
+}

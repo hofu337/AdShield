@@ -87,3 +87,89 @@ func TestRedirectRisk(t *testing.T) {
 		t.Fatal("gateway mistaken for resolver")
 	}
 }
+
+func TestLinkPartialDualStack(t *testing.T) {
+	raw := strings.Join([]string{
+		"tcp 0 0 0.0.0.0:53 *:* 12/dnsmasq",
+		"udp 0 0 0.0.0.0:53 *:* 12/dnsmasq",
+		"tcp6 0 0 [::]:53 *:* 12/dnsmasq",
+		"udp6 0 0 [::]:53 *:* 12/dnsmasq",
+		"tcp 0 0 127.0.0.1:5354 *:* 18/adshield",
+		"udp 0 0 127.0.0.1:5354 *:* 18/adshield",
+		"tcp6 0 0 [::1]:5354 *:* 18/adshield",
+		"udp6 0 0 [::1]:5354 *:* 18/adshield",
+	}, "\n")
+	families, targets := listening(raw)
+	if len(families) != 2 || !slices.Equal(targets, []string{"127.0.0.1#5354", "::1#5354"}) {
+		t.Fatal(families, targets)
+	}
+	for _, missing := range []string{"udp6", "tcp6"} {
+		families, targets = listening(strings.Replace(raw, missing, "other", 1))
+		if len(families) != 2 || len(targets) != 1 {
+			t.Fatal("a partial listener must not silently fall back to IPv4", families, targets)
+		}
+	}
+	if len(candidates("nameserver 10.1.0.1", nil)) != 0 {
+		t.Fatal("cannot exclude local resolver when interface discovery fails")
+	}
+}
+
+func TestDHCPDNS(t *testing.T) {
+	for _, raw := range []string{
+		"list dhcp_option '6,192.0.2.2'", "list dhcp_option_force 'tag:guest,option:dns-server,192.0.2.3'",
+		"list dns 'fd00::53'", "option dhcp_option 'option6:23,fd00::53'",
+	} {
+		if !dhcpDNS(raw) {
+			t.Fatal(raw)
+		}
+	}
+	if dhcpDNS("#list dns 'fd00::53'\n list dhcp_option '3,10.0.0.1'\n list dhcp_option '42,10.0.0.2'") {
+		t.Fatal("an unrelated DHCP option must not look like a DNS override")
+	}
+}
+
+func TestLinkSnapshotToken(t *testing.T) {
+	v := linkStatus{Targets: []string{"::1#5354"}, Upstream: "[fd00::53]:53"}
+	v.Token = v.planToken([]byte("a"), []byte("b"), []byte("c"), []byte("d"))
+	for _, changed := range [][]string{
+		{"ab", "", "c", "d"}, {"a", "other", "c", "d"}, {"a", "b", "c2", "d"}, {"a", "b", "c", "d2"},
+	} {
+		if v.Token == v.planToken([]byte(changed[0]), []byte(changed[1]), []byte(changed[2]), []byte(changed[3])) {
+			t.Fatal("changed snapshot retained confirmation token")
+		}
+	}
+}
+
+func TestLinkCLIConsent(t *testing.T) {
+	token := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		action, state, result string
+		active, confirm       bool
+	}{
+		{"check", "ready", "ready", false, false},
+		{"apply", "ready", "connected", false, true},
+		{"apply", "custom", "custom", false, false},
+		{"apply", "loop", "loop", false, false},
+		{"apply", "proxy", "proxy", false, false},
+		{"undo", "ready", "inactive", false, false},
+		{"undo", "broken", "restored", true, true},
+	} {
+		calls := 0
+		out, err := controlLink(tc.action, func(r linkRequest) (linkStatus, error) {
+			calls++
+			if calls == 1 {
+				if r != (linkRequest{Action: "check"}) {
+					t.Fatal("must inspect first")
+				}
+				return linkStatus{State: tc.state, Active: tc.active, Token: token}, nil
+			}
+			if !tc.confirm || r != (linkRequest{Action: tc.action, Confirm: true, Token: token}) {
+				t.Fatalf("unexpected request for %s", tc.state)
+			}
+			return linkStatus{State: tc.result}, nil
+		})
+		if err != nil || out.State != tc.result || (calls == 2) != tc.confirm {
+			t.Fatal(tc, out.State, calls, err)
+		}
+	}
+}

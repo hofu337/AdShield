@@ -81,28 +81,103 @@ func (a *app) dnsLink(body []byte) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.cfg.Settings
-	if r.Action != "undo" && a.e.Gateway() == "" && (s.DNS != a.actual.DNS || s.Upstream != a.actual.Upstream || s.Mode != "dnsmasq" || s.Trial != "" ||
-		(s.DNS != "127.0.0.1:5354" && s.DNS != "[::1]:5354") || (s.Upstream != "127.0.0.1:53" && s.Upstream != "[::1]:53")) {
+	if r.Action != "undo" && a.e.Gateway() == "" && (s.DNS != a.actual.DNS || s.Upstream != a.actual.Upstream || !s.canLink()) {
 		return linkStatus{State: "custom", Rules: a.e.LoadedDomains()}, nil
 	}
-	c, err := net.DialTimeout("unix", linkSocket, time.Second)
+	out, err := guardRequest(r)
 	if err != nil {
 		return linkStatus{State: "unavailable", Rules: a.e.LoadedDomains()}, nil
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(45 * time.Second))
-	if err = json.NewEncoder(c).Encode(r); err != nil {
-		return nil, err
-	}
-	var out linkStatus
-	if err = json.NewDecoder(c).Decode(&out); err != nil {
-		return nil, err
 	}
 	if r.Action != "check" {
 		a.e.Log("network", "dnsmasq "+r.Action+" "+out.State)
 	}
 	out.Rules = a.e.LoadedDomains()
 	return out, nil
+}
+
+func guardRequest(r linkRequest) (linkStatus, error) {
+	var out linkStatus
+	c, err := net.DialTimeout("unix", linkSocket, time.Second)
+	if err != nil {
+		return out, err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(45 * time.Second))
+	if err = json.NewEncoder(c).Encode(r); err == nil {
+		err = json.NewDecoder(io.LimitReader(c, 4096)).Decode(&out)
+	}
+	return out, err
+}
+
+// The root CLI uses the same short-lived confirmation token as the web UI.
+// A concurrent config or session change invalidates the second request.
+func controlLink(action string, send func(linkRequest) (linkStatus, error)) (linkStatus, error) {
+	if action != "check" && action != "apply" && action != "undo" {
+		return linkStatus{}, bad
+	}
+	v, err := send(linkRequest{Action: "check"})
+	if err != nil || action == "check" {
+		return v, err
+	}
+	if action == "undo" && !v.Active {
+		return linkStatus{State: "inactive"}, nil
+	}
+	if action == "apply" && (v.Active || v.State != "ready") {
+		return v, nil
+	}
+	if len(v.Token) != 64 {
+		return linkStatus{State: "changed"}, nil
+	}
+	v, err = send(linkRequest{Action: action, Confirm: true, Token: v.Token})
+	if err == nil && action == "undo" && v.Active && v.State != "restoreFailed" {
+		return linkStatus{State: "changed"}, nil
+	}
+	return v, err
+}
+
+func dnsControl(action string) error {
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("请使用路由器 root 账号管理 DNS 接入")
+	}
+	v, err := controlLink(action, guardRequest)
+	if err != nil {
+		return fmt.Errorf("无法确认 DNS 接入状态，请检查广告卫士和 dnslink 守护进程：%w", err)
+	}
+	if len(v.Targets) != 0 {
+		fmt.Println("dnsmasq 53 →", strings.Join(v.Targets, " / "), "独立上游", v.Upstream)
+	}
+	switch v.State {
+	case "ready":
+		fmt.Println("检测通过，尚未接入。确认后运行 adshield -dns-apply。")
+		return nil
+	case "connected":
+		if v.Active && v.Verified {
+			fmt.Println("已验证 dnsmasq 经 TCP 和 UDP 转到广告卫士。实际设备是否使用此路径仍需从客户端验证。")
+			return nil
+		}
+	case "restored", "inactive":
+		fmt.Println("没有活动的临时转发，已保留原有 DHCP 配置。")
+		return nil
+	}
+	messages := map[string]string{
+		"unavailable":   "无法读取监听或防火墙状态，请检查 netstat 和 nft 权限",
+		"no53":          "未发现 dnsmasq 的局域网 53 监听，请检查服务及端口占用",
+		"port":          "DNS 监听不完整，请检查所用协议栈的 53 和 5354 端口是否同时支持 UDP 与 TCP",
+		"loop":          "已有回环转发，可能形成循环，请先核对 dnsmasq 与广告卫士上游",
+		"custom":        "存在自定义 DNS 配置或待提交的 DHCP 修改，请手工核对",
+		"proxy":         "检测到代理或其他 DNS 服务，保留原有配置",
+		"bypass":        "存在独立 DHCP DNS 或重定向规则，请核对设备实际收到的解析地址",
+		"wan":           "未找到可用的独立上游，请检查 WAN DNS 是否可达且未指向本机",
+		"changed":       "配置或会话已变化，请重新检测",
+		"backup":        "快照写入失败，请检查临时目录空间和权限",
+		"broken":        "当前转发未通过验证，可执行 adshield -dns-rollback",
+		"reverted":      "接入验证失败，已自动撤销临时转发",
+		"restoreFailed": "撤销未完成，请检查 dnsmasq 和临时配置，保留 /var/run/adshield-link 备份",
+	}
+	if msg := messages[v.State]; msg != "" {
+		return fmt.Errorf("%s（%s）", msg, v.State)
+	}
+	return fmt.Errorf("未确认 DNS 状态（%s）", v.State)
 }
 
 func systemCommand(path string, args ...string) (string, bool) {
@@ -116,7 +191,10 @@ func systemCommand(path string, args ...string) (string, bool) {
 
 func localIPs() map[netip.Addr]bool {
 	m := map[netip.Addr]bool{}
-	addrs, _ := net.InterfaceAddrs()
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
 	for _, a := range addrs {
 		if p, err := netip.ParsePrefix(a.String()); err == nil {
 			m[p.Addr().Unmap()] = true
@@ -125,6 +203,9 @@ func localIPs() map[netip.Addr]bool {
 	return m
 }
 func candidates(raw string, local map[netip.Addr]bool) []string {
+	if local == nil {
+		return nil // Cannot rule out a resolver pointing at this router.
+	}
 	var out []string
 	for l := range strings.SplitSeq(raw, "\n") {
 		f := strings.Fields(l)
@@ -175,7 +256,7 @@ func traceLink(endpoint, mode string) bool {
 	return true
 }
 func listening(report string) (families, targets []string) {
-	var lan, udp, tcp [2]bool
+	var lanUDP, lanTCP, udp, tcp [2]bool
 	var u, t [2]bool
 	for l := range strings.SplitSeq(report, "\n") {
 		row := strings.Fields(l)
@@ -186,7 +267,7 @@ func listening(report string) (families, targets []string) {
 		if pos < 0 {
 			continue
 		}
-		ip, err := netip.ParseAddr(row[3][:pos])
+		ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(row[3][:pos], "["), "]"))
 		if err != nil {
 			continue
 		}
@@ -202,7 +283,8 @@ func listening(report string) (families, targets []string) {
 				continue
 			}
 			if ip.IsGlobalUnicast() || ip.IsUnspecified() {
-				lan[n] = true
+				lanUDP[n] = lanUDP[n] || proto == "udp"
+				lanTCP[n] = lanTCP[n] || proto == "tcp"
 			}
 			if ip.IsLoopback() || ip.IsUnspecified() {
 				if proto == "udp" {
@@ -225,9 +307,9 @@ func listening(report string) (families, targets []string) {
 		}
 	}
 	for i, v := range []string{"127.0.0.1", "::1"} {
-		if lan[i] && udp[i] && tcp[i] {
+		if lanUDP[i] || lanTCP[i] {
 			families = append(families, []string{"IPv4", "IPv6"}[i])
-			if u[i] && t[i] {
+			if lanUDP[i] && lanTCP[i] && udp[i] && tcp[i] && u[i] && t[i] {
 				targets = append(targets, v+"#5354")
 			}
 		}
@@ -340,6 +422,27 @@ func configRisk(data string) string {
 	}
 	return ""
 }
+
+// DHCP options such as a gateway (3) or NTP (42) do not change DNS.
+func dhcpDNS(raw string) bool {
+	for line := range strings.SplitSeq(raw, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || (f[0] != "list" && f[0] != "option") {
+			continue
+		}
+		switch strings.Trim(f[1], "'\"") {
+		case "dns":
+			return true
+		case "dhcp_option", "dhcp_option_force":
+			value := strings.Trim(strings.Join(f[2:], " "), "'\"")
+			if configRisk("dhcp-option="+value) == "bypass" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func safeFolder(path string) bool {
 	f, err := os.Lstat(path)
 	return err == nil && f.IsDir() && f.Mode().Perm()&0022 == 0 && f.Sys().(*syscall.Stat_t).Uid == 0
@@ -401,7 +504,7 @@ func inspectLink() linkStatus {
 	if err != nil {
 		return out
 	}
-	if strings.Contains(string(dhcp), "dhcp_option") || strings.Contains(string(dhcp), "list dns ") || strings.Contains(raw, "dhcp-option=6,") {
+	if dhcpDNS(string(dhcp)) {
 		out.State = "bypass"
 		return out
 	}
@@ -438,8 +541,19 @@ func inspectLink() linkStatus {
 		return out
 	}
 	out.State = "ready"
-	out.Token = fmt.Sprintf("%x", sha256.Sum256([]byte(raw+string(dhcp)+string(auto)+confText(out.Targets)+out.Upstream)))
+	out.Token = out.planToken(b, extra, dhcp, auto)
 	return out
+}
+
+// Bind confirmation to every inspected file, including the optional directives
+// in /etc/dnsmasq.conf. Hash file boundaries as well as the contents.
+func (s linkStatus) planToken(conf, extra, dhcp, auto []byte) string {
+	h := sha256.New()
+	for _, b := range [][]byte{conf, extra, dhcp, auto, []byte(confText(s.Targets)), []byte(s.Upstream)} {
+		fmt.Fprintf(h, "%d:", len(b))
+		h.Write(b)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 type dnsGuard struct {
@@ -452,7 +566,8 @@ func (g *dnsGuard) verify() bool {
 		return false
 	}
 	for _, t := range g.current.Targets {
-		if !traceLink(addrFor(t, "53"), "wan") {
+		// dnsmasq can use either upstream even for a query received on IPv6.
+		if !traceLink(addrFor(t, "5354"), "wan") || !traceLink(addrFor(t, "53"), "wan") {
 			return false
 		}
 	}
@@ -462,6 +577,21 @@ func (g *dnsGuard) restart() bool {
 	_, ok := systemCommand("/etc/init.d/dnsmasq", "restart")
 	return ok
 }
+
+// A TCP handshake alone can succeed while the UDP socket is still missing.
+// Resolve a local record over each transport without depending on WAN access.
+func localDNSReady(endpoint string) bool {
+	for _, proto := range []string{"udp", "tcp"} {
+		q := new(dns.Msg).SetQuestion("localhost.", dns.TypeA)
+		c := dns.Client{Net: proto, Timeout: 300 * time.Millisecond}
+		m, _, err := c.Exchange(q, endpoint)
+		if err != nil || !diagnosticAddress(m, false) || m.Question[0] != q.Question[0] {
+			return false
+		}
+	}
+	return true
+}
+
 func (g *dnsGuard) restore() linkStatus {
 	v := g.current
 	if !v.Active {
@@ -485,13 +615,19 @@ func (g *dnsGuard) restore() linkStatus {
 		return v
 	}
 	for i := 0; i < 12; i++ {
-		c, err := net.DialTimeout("tcp", addrFor(v.Targets[0], "53"), time.Second)
-		if err == nil {
-			c.Close()
-			if err = os.Remove(wanFile); err != nil && !os.IsNotExist(err) {
-				return v
+		ready := len(v.Targets) != 0
+		for _, t := range v.Targets {
+			if !localDNSReady(addrFor(t, "53")) {
+				ready = false
+				break
 			}
-			os.Remove(linkDir + "/session")
+		}
+		if ready {
+			for _, p := range []string{wanFile, linkDir + "/session"} {
+				if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+					return v
+				}
+			}
 			g.current = linkStatus{}
 			g.failures = 0
 			return linkStatus{State: "restored"}
@@ -503,9 +639,19 @@ func (g *dnsGuard) restore() linkStatus {
 
 func (g *dnsGuard) apply(v linkStatus) linkStatus {
 	fail := linkStatus{State: "backup"}
-	for dest, src := range map[string]string{"dhcp.before": dhcpPath, "dnsmasq.before": v.config, "resolv.before": resolvers} {
+	snapshots := make(map[string][]byte)
+	for dest, src := range map[string]string{"dhcp": dhcpPath, "dnsmasq": v.config, "resolv": resolvers, "extra": "/etc/dnsmasq.conf"} {
 		b, err := os.ReadFile(src)
-		if err != nil || atomicWrite(linkDir+"/"+dest, b) != nil {
+		if err != nil {
+			return fail
+		}
+		snapshots[dest] = b
+	}
+	if v.planToken(snapshots["dnsmasq"], snapshots["extra"], snapshots["dhcp"], snapshots["resolv"]) != v.Token {
+		return linkStatus{State: "changed"}
+	}
+	for name, b := range snapshots {
+		if atomicWrite(linkDir+"/"+name+".before", b) != nil {
 			return fail
 		}
 	}
@@ -691,4 +837,18 @@ func runGuard() error {
 		}
 		c.Close()
 	}
+}
+
+func dnsCommand(arg string) (bool, error) {
+	switch arg {
+	case "-dns-guard":
+		return true, runGuard()
+	case "-dns-check":
+		return true, dnsControl("check")
+	case "-dns-apply":
+		return true, dnsControl("apply")
+	case "-dns-rollback":
+		return true, dnsControl("undo")
+	}
+	return false, nil
 }

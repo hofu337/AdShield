@@ -124,12 +124,19 @@ func address(s string, bind bool) (netip.AddrPort, bool) {
 	}
 	return v, v.Addr().IsGlobalUnicast()
 }
+func (s settings) canLink() bool {
+	return s.Mode == "dnsmasq" && s.Trial == "" &&
+		(s.DNS == "127.0.0.1:5354" || s.DNS == "[::1]:5354") &&
+		(s.Upstream == "127.0.0.1:53" || s.Upstream == "[::1]:53")
+}
+
 func (s settings) valid() bool {
 	w, wok := address(s.Web, true)
 	d, dok := address(s.DNS, true)
 	u, uok := address(s.Upstream, false)
 	t, err := netip.ParseAddr(s.Trial)
 	return wok && dok && uok && w.Port() >= 1024 && (d.Port() >= 1024 || d.Port() == 53) && w != d && d != u && w != u &&
+		!(d.Port() == u.Port() && d.Addr().IsLoopback() && u.Addr().IsLoopback()) &&
 		(s.Mode == "dnsmasq" || s.Mode == "adguard" || s.Mode == "external") && s.Refresh >= 1 && s.Refresh <= 3600 && s.Limit >= 100 && s.Limit <= 5000 &&
 		(s.Trial == "" || err == nil && local(t) && t.Zone() == "" && t.String() == s.Trial && !t.Is4In6())
 }

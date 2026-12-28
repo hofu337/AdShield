@@ -385,11 +385,13 @@ func (a *app) listen() (net.Listener, error) {
 	return netutil.LimitListener(l, 32), nil
 }
 func run() (int, error) {
-	if len(os.Args) == 2 && os.Args[1] == "-dns-guard" {
-		if err := runGuard(); err != nil {
-			return 1, err
+	if len(os.Args) == 2 {
+		if handled, err := dnsCommand(os.Args[1]); handled {
+			if err != nil {
+				return 1, err
+			}
+			return 0, nil
 		}
-		return 0, nil
 	}
 	var dir, cert, key, module, lanBind, lanClient string
 	var undoPolicy bool
@@ -456,7 +458,7 @@ func run() (int, error) {
 	a.actual = a.cfg.Settings
 	a.cpu = usage()
 	a.e.Configure(a.actual.Trial, a.actual.Limit)
-	if service && dir == "/etc/adshield" && lanBind == "" {
+	if service && dir == "/etc/adshield" && lanBind == "" && a.actual.canLink() {
 		a.e.Gateway = wanOverride
 	}
 	l, err := a.listen()
@@ -479,7 +481,7 @@ func run() (int, error) {
 		}
 		a.e.Log("error", "listener unavailable, restored previous settings")
 	}
-	if a.e.Gateway != nil && (a.actual.DNS == "127.0.0.1:5354" || a.actual.DNS == "[::1]:5354") {
+	if a.e.Gateway != nil && a.actual.canLink() {
 		if err := a.e.StartPeer(); err != nil {
 			a.e.Log("network", "secondary loopback unavailable")
 		}
