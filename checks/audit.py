@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Correlate r3 VM logs with exact released packages. Emit raw samples as CSV."""
+"""Correlate OpenWrt VM logs with exact released packages. Emit raw samples as CSV."""
 import argparse
 import csv
 import hashlib
@@ -63,19 +63,14 @@ def main():
                     require(marker in log, f'{path}: missing {marker}')
                 require(not re.search(r'^(FAIL |SKIP |RESULT-[1-9])', log, re.M), f'Test incomplete: {path}')
                 if kind == 'upgrade':
-                    require('UPGRADE FROM' in log and '0.1.0-r2' in log, f'Wrong previous: {path}')
+                    require('UPGRADE FROM' in log and '0.1.0-r9' in log, f'Wrong previous: {path}')
                 rss = [match(log, '^PROCESS ' + phase + r': (\d+) kB$')[0]
                        for phase in ['start VmRSS', 'loaded VmRSS', 'rollback VmHWM']]
                 samples = [match(log, r'^SERIAL UDP A ' + re.escape(name) +
                                  r' n=100 p50_us=(\d+) p95_us=(\d+) ')
                            for name in ('exact.guest.test', 'child.exact.guest.test')]
                 rows.append([kind, version, arch, *rss, *samples[0], *samples[1]])
-    for arch in ('amd64', 'arm64'):
-        log = check_file(a.reports/'external'/f'{arch}.log', 'ikuai')
-        require(log.strip().endswith('ADSHIELD_EXTERNAL_BINARY_OK ' + arch), f'External {arch} incomplete')
-        require(log.count('PASS authenticated and validated mode=external') == 2 and
-                'PASS manual relaunch and rule persistence' in log, f'External {arch} restart')
-    print('Verified six installations, four upgrades and both external binary logs.', file=sys.stderr)
+    print('Verified six installations and four upgrades.', file=sys.stderr)
     writer = csv.writer(sys.stdout, lineterminator='\n')
     writer.writerow(['test','openwrt','arch','start_rss_kib','loaded_rss_kib','rollback_hwm_kib',
                      'block_p50_us','block_p95_us','forward_p50_us','forward_p95_us'])

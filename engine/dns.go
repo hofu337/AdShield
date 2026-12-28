@@ -57,6 +57,11 @@ func (e *Engine) StartPeer() error {
 	return e.serveAt(peer, e, false)
 }
 
+// ListenerLost signals a supervised restart only after a successfully
+// activated socket exits. Optional listeners that failed to bind do not
+// trigger a restart loop.
+func (e *Engine) ListenerLost() <-chan struct{} { return e.listenerLost }
+
 func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error {
 	tcp, err := net.Listen("tcp", listen)
 	if err != nil {
@@ -73,7 +78,9 @@ func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error
 	}
 	for _, srv := range servers {
 		started := make(chan error, 2)
+		var activated atomic.Bool
 		srv.NotifyStartedFunc = func() {
+			activated.Store(true)
 			if primary {
 				e.serving.Add(1)
 			}
@@ -87,7 +94,13 @@ func (e *Engine) serveAt(listen string, handler dns.Handler, primary bool) error
 				e.Log("error", "dns "+srv.Net+" listener stopped")
 			}
 			started <- err
-			if primary {
+			if activated.Load() && e.ctx.Err() == nil {
+				select {
+				case e.listenerLost <- struct{}{}:
+				default:
+				}
+			}
+			if primary && activated.Load() {
 				e.serving.Add(-1)
 			}
 		}()
@@ -121,13 +134,19 @@ func blocked(q *dns.Msg) *dns.Msg {
 	return m
 }
 
-// Each request owns a connected socket. Use a fresh ID on the wire and
+// Each upstream exchange owns a connected socket. Use a fresh ID on the wire and
 // verify the complete question before restoring the client ID.
-func (e *Engine) forward(q *dns.Msg, tcp bool) *dns.Msg {
+func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient string) *dns.Msg {
 	addr := e.upstream.Load().(string)
 	if e.Gateway != nil {
 		if wan := e.Gateway(); wan != "" {
 			addr = wan
+		}
+	}
+	slot, key := e.cacheSlot(q, cacheClient, addr, tcp)
+	if slot != nil {
+		if m := slot.Load().lookup(key, q.Id, time.Now()); m != nil {
+			return m
 		}
 	}
 	// Bound recursive fan-out even when an administrator manually points
@@ -176,6 +195,11 @@ func (e *Engine) forward(q *dns.Msg, tcp bool) *dns.Msg {
 			continue
 		}
 		m.Id = q.Id
+		if slot != nil {
+			if entry := cacheAnswer(key, m); entry != nil {
+				slot.Store(entry)
+			}
+		}
 		return m
 	}
 }
@@ -285,8 +309,12 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	if result.block {
 		reply = blocked(q)
 	} else {
-		reply = e.forward(q, tcp)
-		if reply != nil && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 1 {
+		cacheClient := ip
+		if diagnostic != nil || name == "" {
+			cacheClient = ""
+		}
+		reply = e.forward(q, tcp, cacheClient)
+		if reply != nil && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 0 {
 			// Re-read policy after the upstream round trip. An allow rule
 			// added during that wait must also exempt the entire alias path.
 			p := e.live.Load()
@@ -400,10 +428,63 @@ func positiveAddress(m *dns.Msg) bool {
 	return addressPath(m, &path) > 0
 }
 
+// A CNAME query may end at the alias itself. HTTPS and SVCB can also
+// steer clients to a different origin without any address records. Inspect
+// only a single unambiguous route rooted at the question. Never use hints
+// or an alias alone as positive evidence for automatic allow-listing.
+func servicePath(m *dns.Msg, path *aliasPath) int {
+	q := m.Question[0]
+	if m.Truncated || m.Rcode != dns.RcodeSuccess || q.Qclass != dns.ClassINET {
+		return 0
+	}
+	owner := q.Name
+	for i := range path {
+		n := host(owner)
+		if n == "" || slices.Contains(path[:i], n) {
+			return 0
+		}
+		path[i] = n
+		var next string
+		var rrtype uint16
+		for _, rr := range m.Answer {
+			h := rr.Header()
+			if h.Class != dns.ClassINET || !strings.EqualFold(h.Name, owner) {
+				continue
+			}
+			var target string
+			switch v := rr.(type) {
+			case *dns.CNAME:
+				target = v.Target
+			case *dns.HTTPS:
+				target = v.Target
+			case *dns.SVCB:
+				target = v.Target
+			case *dns.A, *dns.AAAA:
+				return 0
+			default:
+				continue
+			}
+			if h.Rrtype != dns.TypeCNAME && h.Rrtype != q.Qtype {
+				return 0
+			}
+			if target == "" || next != "" && (rrtype != h.Rrtype || !strings.EqualFold(target, next)) {
+				return 0
+			}
+			next, rrtype = target, h.Rrtype
+		}
+		if next == "" || next == "." && rrtype != dns.TypeCNAME {
+			return i + 1
+		}
+		owner = next
+	}
+	return 0
+}
+
 func (p *policy) aliasDecision(m *dns.Msg, now int64, client clientRules) decision {
 	// Avoid name normalization and policy lookups for ordinary RRsets.
 	for _, rr := range m.Answer {
-		if rr.Header().Rrtype == dns.TypeCNAME {
+		switch rr.Header().Rrtype {
+		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
 			return p.inspectAliases(m, now, client)
 		}
 	}
@@ -413,6 +494,12 @@ func (p *policy) aliasDecision(m *dns.Msg, now int64, client clientRules) decisi
 func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decision {
 	var path aliasPath
 	count := addressPath(m, &path)
+	if count == 0 && len(m.Question) == 1 {
+		switch m.Question[0].Qtype {
+		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
+			count = servicePath(m, &path)
+		}
+	}
 	var match decision
 	for i, n := range path[:count] {
 		d := p.clientDecision(n, now, client)

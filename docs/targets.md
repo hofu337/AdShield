@@ -4,18 +4,17 @@
 |---|---:|---:|---:|---:|
 | [01. OpenWrt 开源路由器](#openwrt) | 1034 | 0 | 1034 | 0 |
 | [02. x86_64 软路由](#x86) | 23 | 0 | 23 | 0 |
-| [03. iKuai 爱快软路由](#ikuai) | 26 | 0 | 26 | 0 |
-| 合计 | 1083 | 0 | 1083 | 0 |
+| 合计 | 1057 | 0 | 1057 | 0 |
 
 ✅ 仅限有真机安装与运行证据的型号。🟡 包含仅有厂商资料、编译、离线装包或虚拟机记录的型号。❌ 需要明确的不兼容证据。设备清单涵盖候选型号，安装前请核对硬件修订和固件。
 
-[v0.1.0-r9 下载页](https://github.com/hofu337/AdShield/releases/tag/v0.1.0-r9) · [升级、保留配置卸载与回滚](install.md) · [型号与包架构对照](targets.md) · [验证记录](compatibility.md)
+[0.2.0 下载页](https://github.com/hofu337/AdShield/releases/tag/0.2.0) · [升级、保留配置卸载与回滚](install.md) · [型号与包架构对照](targets.md) · [验证记录](compatibility.md)
 
 <a name="openwrt"></a>
 
 ## 01. OpenWrt 开源路由器
 
-**OpenWrt SSH一键安装** · 1,034 个目标。适用于运行 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 或 FriendlyWrt 的兼容设备。以 **root** 登录，备份配置并保留管理通道。无 LuCI 的精简固件在命令末尾的 `install` 后加 `--no-luci`。爱快请用[独立旁路部署](#ikuai)。
+**OpenWrt SSH一键安装** · 1,034 个目标。适用于运行 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 或 FriendlyWrt 的兼容设备。以 **root** 登录，备份配置并保留管理通道。无 LuCI 的精简固件在命令末尾的 `install` 后加 `--no-luci`。
 
 **安装 · wget**
 
@@ -48,18 +47,18 @@
 
 在路由器执行 [SSH 预检](install.md)，核对固件、libc、包管理器、架构和可用资源。首次安装至少需要 48 MiB 可用内存、`/usr` 16 MiB、`/etc` 2 MiB、`/tmp` 8 MiB 可用空间，升级和备份另计。小闪存机型常需扩容。预检失败时停止安装。
 
-iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明](istore.md)上传同一行的 `.run`。它在本机选择随包提供的 IPK 或 OpenWrt APK。其他固件使用 SSH 或按[安装指南](install.md)离线安装。请校验 [SHA-256](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/SHA256SUMS)。
+iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明](istore.md)上传同一行的 `.run`。它在本机选择随包提供的 IPK 或 OpenWrt APK。其他固件使用 SSH 或按[安装指南](install.md)离线安装。请校验 [SHA-256](https://github.com/hofu337/AdShield/releases/download/0.2.0/SHA256SUMS)。
 
 | CPU | 固件包架构 | opkg | apk-tools 3 | iStore 本地上传 |
 |---|---|---|---|---|
-| ARM64 | <a name="pkg-aarch64_cortex-a53"></a>`aarch64_cortex-a53` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_cortex-a53.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_cortex-a53-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_cortex-a53.run) |
-| ARM64 | <a name="pkg-aarch64_cortex-a72"></a>`aarch64_cortex-a72` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_cortex-a72.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_cortex-a72-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_cortex-a72.run) |
-| ARM64 | <a name="pkg-aarch64_cortex-a76"></a>`aarch64_cortex-a76` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_cortex-a76.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_cortex-a76-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_cortex-a76.run) |
-| ARM64 | <a name="pkg-aarch64_generic"></a>`aarch64_generic` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_aarch64_generic.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-aarch64_generic-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-aarch64_generic.run) |
-| ARMv7 | <a name="pkg-arm_cortex-a15_neon-vfpv4"></a>`arm_cortex-a15_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_arm_cortex-a15_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-arm_cortex-a15_neon-vfpv4-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-arm_cortex-a15_neon-vfpv4.run) |
-| ARMv7 | <a name="pkg-arm_cortex-a7_neon-vfpv4"></a>`arm_cortex-a7_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_arm_cortex-a7_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-arm_cortex-a7_neon-vfpv4-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-arm_cortex-a7_neon-vfpv4.run) |
-| MIPS 大端 | <a name="pkg-mips_24kc"></a>`mips_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_mips_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-mips_24kc-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-mips_24kc.run) |
-| MIPS 小端 | <a name="pkg-mipsel_24kc"></a>`mipsel_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_mipsel_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-mipsel_24kc-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-mipsel_24kc.run) |
+| ARM64 | <a name="pkg-aarch64_cortex-a53"></a>`aarch64_cortex-a53` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_aarch64_cortex-a53.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-aarch64_cortex-a53-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-aarch64_cortex-a53.run) |
+| ARM64 | <a name="pkg-aarch64_cortex-a72"></a>`aarch64_cortex-a72` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_aarch64_cortex-a72.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-aarch64_cortex-a72-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-aarch64_cortex-a72.run) |
+| ARM64 | <a name="pkg-aarch64_cortex-a76"></a>`aarch64_cortex-a76` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_aarch64_cortex-a76.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-aarch64_cortex-a76-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-aarch64_cortex-a76.run) |
+| ARM64 | <a name="pkg-aarch64_generic"></a>`aarch64_generic` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_aarch64_generic.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-aarch64_generic-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-aarch64_generic.run) |
+| ARMv7 | <a name="pkg-arm_cortex-a15_neon-vfpv4"></a>`arm_cortex-a15_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_arm_cortex-a15_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-arm_cortex-a15_neon-vfpv4-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-arm_cortex-a15_neon-vfpv4.run) |
+| ARMv7 | <a name="pkg-arm_cortex-a7_neon-vfpv4"></a>`arm_cortex-a7_neon-vfpv4` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_arm_cortex-a7_neon-vfpv4.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-arm_cortex-a7_neon-vfpv4-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-arm_cortex-a7_neon-vfpv4.run) |
+| MIPS 大端 | <a name="pkg-mips_24kc"></a>`mips_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_mips_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-mips_24kc-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-mips_24kc.run) |
+| MIPS 小端 | <a name="pkg-mipsel_24kc"></a>`mipsel_24kc` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_mipsel_24kc.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-mipsel_24kc-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-mipsel_24kc.run) |
 
 ### 设备审核
 
@@ -1174,7 +1173,7 @@ iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明]
 
 | CPU | 固件包架构 | opkg | apk-tools 3 | iStore 本地上传 |
 |---|---|---|---|---|
-| x86_64 | <a name="pkg-x86_64"></a>`x86_64` | [IPK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield_0.1.0-r9_x86_64.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-x86_64-0.1.0-r9.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-istore-0.1.0-r9-x86_64.run) |
+| x86_64 | <a name="pkg-x86_64"></a>`x86_64` | [IPK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield_0.2.0_x86_64.ipk) | [APK](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-x86_64-0.2.0.apk) | [.run](https://github.com/hofu337/AdShield/releases/download/0.2.0/adshield-istore-0.2.0-x86_64.run) |
 
 ### 1035–1057　x86_64 · 23 个型号
 
@@ -1204,67 +1203,18 @@ iStoreOS 用户先核实**完整包架构**，再按 [iStore 手动安装说明]
 | 1056 | [Gowin GW-R86S-G3](https://site.istoreos.com/device/) | x86_64 · Intel | [x86/64 固件表](#x86-versions) | [IPK · APK · .run](#pkg-x86_64) | 🟡 |
 | 1057 | [Gowin GW-R86S-U3](https://site.istoreos.com/device/) | x86_64 · Intel | [x86/64 固件表](#x86-versions) | [IPK · APK · .run](#pkg-x86_64) | 🟡 |
 
-<a name="ikuai"></a>
-
-## 03. iKuai 爱快软路由
-
-**iKuai 爱快独立部署** · 26 个旁路接入目标。爱快本机不安装 OpenWrt 包或 .run，也不运行上面的 SSH 命令。请核实路由器系统版本及 DNS 接入能力。路由器自身的 CPU 不决定旁路安装包。
-
-<a name="external"></a>
-
-### 独立 Linux 旁路下载
-
-按外部 Linux 主机或虚拟机的架构选择 tar.gz，使用 systemd 管理。[x86_64](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-ikuai-external-0.1.0-r9-x86_64.tar.gz) · [aarch64](https://github.com/hofu337/AdShield/releases/download/v0.1.0-r9/adshield-ikuai-external-0.1.0-r9-aarch64.tar.gz) · [隔离运行记录](compatibility.md)
-
-根据[旁路指南](ikuai.md)校验并解包。在旁路主机的归档目录内运行以下命令，将两个示例地址依次换成旁路主机私网 IP 和独立上游 DNS。
-
-```sh
-sudo sh ./install.sh install 192.168.10.20 192.168.10.1
-```
-
-### 1058–1083　iKuai · 26 个型号
-
-| 序号 | 完整品牌与型号 | CPU 与架构 | 固件版本 | 下载入口 | 审核 |
-|---:|---|---|---|---|---|
-| 1058 | [爱快 iKuai IK-MEG100](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1059 | [爱快 iKuai IK-MEG200](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1060 | [爱快 iKuai IK-M360X](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1061 | [爱快 iKuai IK-A220PRO](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1062 | [爱快 iKuai IK-R300](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1063 | [爱快 iKuai IK-R400](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1064 | [爱快 iKuai IK-R1200](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1065 | [爱快 iKuai IK-MSG100](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1066 | [爱快 iKuai IK-MSG200](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1067 | [爱快 iKuai IK-MSG260](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1068 | [爱快 iKuai IK-MSG300](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1069 | [爱快 iKuai IK-MSG400](https://m.ikuai8.com/product/hardware/gateway.html) | 企业网关 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1070 | [爱快 iKuai IK-Q3](https://www.ikuai8.com/file/2024/08/30/6db5ff4d56b0bfc8.pdf) | 无线路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1071 | [爱快 iKuai IK-Q3S](https://www.ikuai8.com/file/2024/08/30/a027863b05f917b1.pdf) | 无线路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1072 | [爱快 iKuai IK-Q6000](https://www.ikuai8.com/file/2024/12/26/4ba30619ae131900.pdf) | 无线路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1073 | [爱快 iKuai IK-G2226](https://www.ikuai8.com/product/hardware/router.html) | 企业路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1074 | [爱快 iKuai IK-M100](https://www.ikuai8.com/product/hardware/router.html) | 企业路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1075 | [爱快 iKuai IK-A160](https://www.ikuai8.com/product/hardware/router.html) | 企业路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1076 | [爱快 iKuai IK-M200](https://www.ikuai8.com/product/hardware/router.html) | 企业路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1077 | [爱快 iKuai IK-C50](https://www.ikuai8.com/product/hardware/router.html) | 无线路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1078 | [爱快 iKuai IK-Q3000](https://www.ikuai8.com/product/hardware/router.html) | 无线路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1079 | [爱快 iKuai IK-Y3000G Pro](https://www.ikuai8.com/product/hardware/router.html) | 无线路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1080 | [爱快 iKuai IK-Y6000G Pro](https://www.ikuai8.com/product/hardware/router.html) | 无线路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1081 | [爱快 iKuai IK-A50X-P](https://www.ikuai8.com/product/hardware/router.html) | PoE 网关或路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1082 | [爱快 iKuai IK-A135S](https://www.ikuai8.com/product/hardware/router.html) | PoE 网关或路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-| 1083 | [爱快 iKuai IK-A139S](https://www.ikuai8.com/product/hardware/router.html) | PoE 网关或路由 · CPU 待核 | iKuai 版本待核 | [独立 Linux 旁路](#external) | 🟡 |
-
 ## 核对依据与计数方法
 
 从 18 份 [OpenWrt 官方目录](devices.md)读取 1,049 条名称记录。保留 939 个具名固件配置，排除 x86/64 和 ARMv7 的两条通用镜像。同名多版本、闪存容量和引导布局合并。硬件修订和不同销售型号分别列出，即使共用同一个固件配置也需各自验证。树莓派 400、500、CM4、CM5 分开登记。未拆分区域后缀和无法确定的组合名称。原始标题与对应版本见[逐项记录](devices.md)。
 
-厂商信息与固件目录均不能替代实机通电、安装、解析和回滚测试。厂商未公开的硬件架构或版本列为待核。查看 IPK、OpenWrt APK、.run、旁路和虚拟机的各自进度，请以[本版验证报告](compatibility.md)为准。
+厂商信息与固件目录均不能替代实机通电、安装、解析和回滚测试。厂商未公开的硬件架构或版本列为待核。查看 IPK、OpenWrt APK、.run 和虚拟机的各自进度，请以[本版验证报告](compatibility.md)为准。
 
 - [iStoreOS 设备索引](https://site.istoreos.com/device/)与[固件目录](https://site.istoreos.com/firmware/)提供型号和版本。[EasePi-ARS4 规格](https://doc.ddnsto.com/zh/guide/easepi-ars4/hardware.html)与[固件归档](https://fw.koolcenter.com/iStoreOS/ars4/)可交叉核对。[ZX3000 参数](https://www.koolcenter.com/t/topic/6576)列出处理器。
 - [HinLink H66K/H68K/H69K](https://www.hinlink.cn/wp-content/uploads/2024/03/20240604094845067636.pdf)采用 RK3568 系列。[Firefly Station P2](https://en.t-firefly.com/product?series_id=36)和[莱因特 T68M](https://topstip.com/t68m-rk3568/)同样需要核实固件用户空间。HinLink-H28K 和 LinkStar H28K 共用目录项。
-- [FriendlyElec NanoPi R4S](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R4S)配置指 4GB LPDDR4 版本。其 Enterprise Edition 与[带 eMMC 的 R4SE](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R4SE)分开列示。[R5C 规格](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R5C)仅作平台参考。x86_64 和爱快设备名称链接至对应产品或厂商目录。
+- [FriendlyElec NanoPi R4S](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R4S)配置指 4GB LPDDR4 版本。其 Enterprise Edition 与[带 eMMC 的 R4SE](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R4SE)分开列示。[R5C 规格](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_R5C)仅作平台参考。x86_64 设备名称链接至对应产品或厂商目录。
 
 ## 复核与更新
 
 参照[官方目录校验说明](devices.md#复核清单)准备本地 profiles.json。在仓库根目录运行 `python3 -B packaging/targets.py 目录路径 --check` 校验本文和首页安装专区。去掉 `--check` 重新生成，可以附加 `--sections /tmp/sections.md` 导出首页安装专区。
 
-[目标数据](../packaging/targets.json)中 openwrt 每行依次为品牌、型号、iStoreOS 版本、CPU 和可选 Profile ID。additional_profiles 指定之前已列出的扩展型号，其他条目从固件目录自动归入对应板型。x86 和 ikuai 每行记录品牌、类型、官方链接、型号列表。verified 与 incompatible 按完整名称关联实机证据链接。缺少证据时保持待验证。下载地址取自 [SHA256SUMS](../SHA256SUMS)，生成器检查文件名，下载后仍须验证内容。
+[目标数据](../packaging/targets.json)中 openwrt 每行依次为品牌、型号、iStoreOS 版本、CPU 和可选 Profile ID。additional_profiles 指定之前已列出的扩展型号，其他条目从固件目录自动归入对应板型。x86 每行记录品牌、类型、官方链接、型号列表。verified 与 incompatible 按完整名称关联实机证据链接。缺少证据时保持待验证。下载地址取自 [SHA256SUMS](../SHA256SUMS)，生成器检查文件名，下载后仍须验证内容。

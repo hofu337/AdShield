@@ -5,7 +5,7 @@
 
 ## SSH 一键安装
 
-适用于运行 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 或 FriendlyWrt 的兼容路由器。以管理员身份登录 SSH，任选一条命令。安装器会检查固件、包管理器、架构和可用资源，并校验下载文件。**爱快用户请直接阅读[独立旁路指南](docs/ikuai.md)。**
+适用于运行 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 或 FriendlyWrt 的兼容路由器。以管理员身份登录 SSH，任选一条命令。安装器会检查固件、包管理器、架构和可用资源，并校验下载文件。
 
 **wget**
 
@@ -36,7 +36,7 @@ DNS 过滤以域名为单位，无法可靠分离同一域名上的广告与正�
 
 ## 平台与设备
 
-覆盖 x86_64、ARM64、ARMv7 和大端、小端 MIPS 的多种包架构。正式版及 SNAPSHOT 均按运行环境匹配，opkg 使用 IPK，apk-tools 使用 OpenWrt APK。iStore 可上传 `.run` 文件。爱快通过独立 Linux 主机接入。
+覆盖 x86_64、ARM64、ARMv7 和大端、小端 MIPS 的多种包架构。正式版及 SNAPSHOT 均按运行环境匹配，opkg 使用 IPK，apk-tools 使用 OpenWrt APK。iStore 可上传 `.run` 文件。
 
 <!-- BEGIN packaging/targets.py -->
 
@@ -44,8 +44,7 @@ DNS 过滤以域名为单位，无法可靠分离同一域名上的广告与正�
 |---|---:|---|
 | [OpenWrt 开源路由器](docs/targets.md#openwrt) | 1034 | [IPK、APK 与 iStore](docs/targets.md#istore) |
 | [x86_64 软路由](docs/targets.md#x86) | 23 | [x86_64 安装包](docs/targets.md#pkg-x86_64) |
-| [iKuai 爱快软路由](docs/targets.md#ikuai) | 26 | [独立 Linux 旁路服务](docs/targets.md#external) |
-| **合计** | **1083** | [全部下载](https://github.com/hofu337/AdShield/releases/latest) |
+| **合计** | **1057** | [全部下载](https://github.com/hofu337/AdShield/releases/latest) |
 
 <!-- END packaging/targets.py -->
 

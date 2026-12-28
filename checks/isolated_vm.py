@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a release or external-mode smoke test on a disposable NIC-less QEMU guest."""
+"""Run a release smoke test on a disposable NIC-less QEMU guest."""
 import argparse
 import gzip
 import hashlib
@@ -31,12 +31,9 @@ ROUTER_ARCH = {'amd64': 'x86_64', 'arm64': 'aarch64_generic', 'armv7': 'arm_cort
                'mips': 'mips_24kc', 'mipsle': 'mipsel_24kc'}
 
 
-def package(root, version, arch, external):
-    if external:
-        pattern = 'ikuai/*-' + ('aarch64' if arch == 'arm64' else 'x86_64') + '.tar.gz'
-    else:
-        cpu = ROUTER_ARCH[arch]
-        pattern = 'openwrt/' + cpu + ('/*.apk' if version == 'SNAPSHOT' or version.startswith('25.') else '/*.ipk')
+def package(root, version, arch):
+    cpu = ROUTER_ARCH[arch]
+    pattern = 'openwrt/' + cpu + ('/*.apk' if version == 'SNAPSHOT' or version.startswith('25.') else '/*.ipk')
     files = list(root.glob(pattern))
     if len(files) != 1 or not re.fullmatch('adshield[-a-zA-Z0-9_.]+', files[0].name):
         raise ValueError('expected exactly one valid package for ' + pattern)
@@ -44,7 +41,7 @@ def package(root, version, arch, external):
     return files[0]
 
 
-def exercise(proc, args, pkg, old, binary_hash):
+def exercise(proc, args, pkg, old):
     def send(command):
         proc.stdin.write((command + '\r').encode())
         proc.stdin.flush()
@@ -77,12 +74,6 @@ def exercise(proc, args, pkg, old, binary_hash):
     wait(rb'root@[^#]*#', 50)
     check('sleep 5; cd /tmp && cat /etc/openwrt_release && tar xf /dev/vdb && chmod +x guest')
     check('sha256sum /etc/config/network /etc/config/dhcp /etc/config/firewall >net.sha')
-    if args.external:
-        check(f"echo '{binary_hash}  adshield' | sha256sum -c - && chmod +x adshield && ./adshield -version")
-        check('/tmp/guest --disposable-only', 150)
-        check('sha256sum -c net.sha && nslookup localhost 127.0.0.1')
-        print('\nADSHIELD_EXTERNAL_BINARY_OK', args.arch, flush=True)
-        return
     if old:
         check(f'sh manage.sh install ./{old.name} {sha(old)}')
         check('sleep 6; /etc/init.d/adshield status && sha256sum /etc/adshield/admin.json /etc/adshield/secret.key > upgrade.sha')
@@ -91,10 +82,16 @@ def exercise(proc, args, pkg, old, binary_hash):
     else:
         check(f'sh manage.sh install ./{pkg.name} {sha(pkg)}')
     query = 'apk --no-network list --installed adshield' if pkg.suffix == '.apk' else 'opkg status adshield'
-    check(query + ' | grep -F 0.1.0-r9')
+    check(query + ' | grep -F 0.2.0')
     check('sleep 6; /etc/init.d/adshield enabled && /etc/init.d/adshield status && adshield -version')
-    check('id adshield && grep -E "^(Uid|VmRSS|VmHWM)" /proc/$(pidof adshield)/status && sha256sum -c net.sha')
+    check('id adshield && /etc/init.d/adshield running instance1 && /etc/init.d/adshield running dnslink && sha256sum -c net.sha')
     check('wget -qO /tmp/landing http://127.0.0.1:8088/ && grep -qi html /tmp/landing')
+    # Only the disposable NIC-less guest receives these commands. Select the
+    # nonprivileged DNS instance explicitly, never its separate root guard.
+    check("""main_pid() { ubus call service list '{"name":"adshield"}' | jsonfilter -e '@.adshield.instances.instance1.pid'; }""")
+    check('before=$(main_pid) && test -n "$before" && test "$(readlink /proc/$before/exe)" = /usr/sbin/adshield && kill -9 "$before"')
+    check('sleep 9; after=$(main_pid) && test -n "$after" && test "$before" != "$after" && /etc/init.d/adshield running dnslink')
+    check('wget -qO- http://127.0.0.1:8088/ | grep -qi html && sha256sum -c net.sha && echo PASS procd respawn')
     check('/tmp/guest -confirm-isolated', 150)
     check('sha256sum /etc/adshield/admin.json /etc/adshield/secret.key >state.sha')
     check('/etc/init.d/adshield restart && sleep 4 && /etc/init.d/adshield status && sha256sum -c state.sha')
@@ -109,13 +106,10 @@ def main():
     parser.add_argument('arch', choices=['amd64', 'arm64'])
     parser.add_argument('release', type=Path)
     parser.add_argument('previous', type=Path, nargs='?')
-    parser.add_argument('--external', action='store_true', help='test the companion ELF only')
     parser.add_argument('--fixtures', type=Path, help='directory with both approved offline rule snapshots')
     args = parser.parse_args()
     if not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', args.version):
         parser.error('invalid version')
-    if args.external and (args.previous or args.fixtures):
-        parser.error('external tests do not use OpenWrt installation options')
     arm = args.arch == 'arm64'
     vm = Path(os.getenv('VM_IMAGES', HERE)).resolve()
     name = 'openwrt-' + args.version + '-' + ('armsr-armv8' if arm else 'x86-64') + '-generic'
@@ -123,10 +117,10 @@ def main():
     image = vm / (name + '-ext4-rootfs.img.gz')
     for path in (kernel, image):
         verify(path, vm, HERE / 'VM-SHA256SUMS')
-    pkg = package(args.release, args.version, args.arch, args.external)
+    pkg = package(args.release, args.version, args.arch)
     old = None
     if args.previous:
-        old = package(args.previous, args.version, args.arch, False)
+        old = package(args.previous, args.version, args.arch)
         if old.name == pkg.name:
             parser.error('previous package must have a different version')
         print('UPGRADE FROM', old.name, sha(old), flush=True)
@@ -137,32 +131,23 @@ def main():
         if ',' in str(folder):
             raise ValueError('Avoid commas in TMPDIR')
         disk, payload, guest = folder/'disk', folder/'payload', folder/'guest'
-        test = './checks/external' if args.external else './checks/guest'
+        test = './checks/guest'
         subprocess.run(['go', 'build', '-trimpath', '-o', guest, test], cwd=HERE.parent,
                        env=dict(os.environ, CGO_ENABLED='0', GOOS='linux', GOARCH=args.arch), check=True)
         with gzip.open(image) as src, disk.open('wb') as dst:
             shutil.copyfileobj(src, dst)
-        binary_hash = None
         with tarfile.open(payload, 'w', format=tarfile.GNU_FORMAT) as tar:
             tar.add(guest, arcname='guest')
-            if args.external:
-                binary = folder/'adshield'
-                with tarfile.open(pkg) as src:
-                    binary.write_bytes(src.extractfile(pkg.name[:-7] + '/adshield').read())
-                binary_hash = sha(binary)
-                print('ELF', binary_hash, flush=True)
-                tar.add(binary, arcname='adshield')
-            else:
-                manage = args.release/'openwrt/manage.sh'
-                verify(manage, args.release, args.release/'SHA256SUMS')
-                tar.add(manage, arcname='manage.sh')
-                for path in filter(None, [old, pkg]):
-                    tar.add(path, arcname=path.name)
-                if args.fixtures:
-                    for fixture in ('awa.txt', 'hgz.txt'):
-                        path = args.fixtures/fixture
-                        verify(path, args.fixtures, HERE/'RULE-SHA256SUMS')
-                        tar.add(path, arcname=fixture)
+            manage = args.release/'openwrt/manage.sh'
+            verify(manage, args.release, args.release/'SHA256SUMS')
+            tar.add(manage, arcname='manage.sh')
+            for path in filter(None, [old, pkg]):
+                tar.add(path, arcname=path.name)
+            if args.fixtures:
+                for fixture in ('awa.txt', 'hgz.txt'):
+                    path = args.fixtures/fixture
+                    verify(path, args.fixtures, HERE/'RULE-SHA256SUMS')
+                    tar.add(path, arcname=fixture)
         qemu = os.getenv('QEMU_ARM', 'qemu-system-aarch64') if arm else os.getenv('QEMU_X86', 'qemu-system-x86_64')
         cmd = [qemu, '-machine', 'virt,accel=tcg' if arm else 'pc,accel=tcg', '-cpu',
                'cortex-a72' if arm else 'max', '-m', '384', '-smp', '2', '-no-reboot',
@@ -172,7 +157,7 @@ def main():
                '-drive', f'file={payload},if=virtio,format=raw,readonly=on']
         proc = subprocess.Popen(cmd, cwd=vm, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
-            exercise(proc, args, pkg, old, binary_hash)
+            exercise(proc, args, pkg, old)
         finally:
             if proc.poll() is None:
                 proc.terminate()

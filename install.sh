@@ -32,7 +32,7 @@ platform() {
     local id='' osid='' arch2='' release2='' native='' arches='' apk_arch='' apk_cpu='' endian='' target='' board=''
     [ "$(uname -s)" = Linux ] && [ -f /etc/rc.common ] &&
         { [ -r /etc/openwrt_release ] || [ -r /etc/os-release ]; } ||
-        die '仅支持兼容的 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 和 FriendlyWrt。爱快请按 docs/ikuai.md 在独立 Linux 主机部署。'
+        die '仅支持兼容的 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 和 FriendlyWrt。'
     [ "$(awk '/^Uid:/ {print $2}' /proc/self/status)" = 0 ] || die '请使用路由器 root 账号执行。'
     OS='' RELEASE='' ARCH=''
     if [ -r /etc/openwrt_release ]; then
@@ -55,7 +55,7 @@ platform() {
     id=$(printf '%s' "$OS" | tr A-Z a-z)
     case "$id" in
         openwrt|istoreos|kwrt|immortalwrt|friendlywrt) ;;
-        *) die "无法确认系统兼容性：$OS。爱快旁路请查看 docs/ikuai.md。" ;;
+        *) die "无法确认系统兼容性：$OS。" ;;
     esac
     case "$osid" in
         ''|openwrt|"$id") ;;
@@ -186,7 +186,15 @@ memory_check() {
     [ "$available" -ge "$1" ] || die '可用内存不足，建议释放内存后重试。'
 }
 valid_version() {
-    printf '%s\n' "$1" | awk 'NR==1 && /^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$/ && length<=32 {ok=1} END{exit !(NR==1 && ok)}'
+    printf '%s\n' "$1" | awk -F '[.r-]+' '
+    NR==1 && /^[0-9]+\.[0-9]+\.[0-9]+(-r[0-9]+)?$/ && length<=32 {
+        ok=1
+        for (i=1; i<=NF; i++) if (length($i)>9 || $i~/^0[0-9]/) ok=0
+    }
+    END{exit !(NR==1 && ok)}'
+}
+release_tag() {
+    case "$1" in *-r*) printf 'v%s' "$1" ;; *) printf '%s' "$1" ;; esac
 }
 version_key() {
     printf '%s\n' "$1" | awk -F '[.r-]+' '{printf "%010d%010d%010d%010d\n",$1,$2,$3,$4}'
@@ -269,7 +277,7 @@ choose_release() {
         part="@[$idx]"
         idx=$((idx + 1))
         ver=${tag#v}
-        [ "$ver" != "$tag" ] && valid_version "$ver" || continue
+        valid_version "$ver" && [ "$(release_tag "$ver")" = "$tag" ] || continue
         key=$(version_key "$ver")
         [ -z "$best" ] || [ "$key" \> "$best" ] || continue
         [ "$(jsonfilter -i "$WORK/list" -e "$part.draft")" = false ] || continue
@@ -287,20 +295,20 @@ choose_release() {
         die "已安装版本 $OLD 更新，拒绝自动降级。"
     fi
     if [ "$(jsonfilter -i "$WORK/list" -e "$pick.prerelease")" = true ]; then
-        warn "当前最新兼容版本 v$NEW 是预发布版。"
+        warn "当前最新兼容版本 $NEW 是预发布版。"
     fi
     MANIFEST_HASH=$(jsonfilter -i "$WORK/list" -e "$pick.assets[@.name='SHA256SUMS'].digest") || die '发布清单没有 GitHub 摘要。'
     NAME=$(pkg_name "$NEW")
     ASSET_HASH=$(jsonfilter -i "$WORK/list" -e "$pick.assets[@.name='$NAME'].digest") || die '安装包没有 GitHub 摘要。'
     SUM_ID=$(jsonfilter -i "$WORK/list" -e "$pick.assets[@.name='SHA256SUMS'].id") || die '没有清单编号。'
     PKG_ID=$(jsonfilter -i "$WORK/list" -e "$pick.assets[@.name='$NAME'].id") || die '没有附件编号。'
-    say "已匹配：v$NEW / $NAME"
+    say "已匹配：$NEW / $NAME"
 }
 fetch_package() {
     local ver="$1" out="$2" mh="$3" ph="$4" pkg target sum
     pkg=$(pkg_name "$ver")
-    target="$BASE/v$ver"
-    download "$target/SHA256SUMS" "$WORK/sums" "v$ver 校验清单" "${5:-}"
+    target="$BASE/$(release_tag "$ver")"
+    download "$target/SHA256SUMS" "$WORK/sums" "$ver 校验清单" "${5:-}"
     if [ "$ver" = 0.1.0-r3 ]; then
         verify_sha "$WORK/sums" 10c32d140c766e4566b9f727df031ebb5b18b18faee1df142cea517c0d02d8ae
     fi
@@ -321,6 +329,9 @@ fetch_package() {
     fi
     if [ "$ver" = 0.1.0-r9 ]; then
         verify_sha "$WORK/sums" fec67fb47f1c2e41632bfae92e2fb88fdcbffa8b8a5c8a2e48d4f5d46a5db91c
+    fi
+    if [ "$ver" = 0.2.0 ]; then
+        verify_sha "$WORK/sums" 4b18ac65f36d5ffd74f9c791dbac708a827da75063d91a23a05e52d6eaf4ab70
     fi
     verify_sha "$WORK/sums" "${mh#sha256:}"
     sum=$(awk -v name="$pkg" 'NF==2 && $2==name {count++;v=$1} END{if(count==1) print v}' "$WORK/sums")
@@ -513,8 +524,8 @@ stage_previous() {
         cp "$OLD_FILE" "$PREVIOUS"
         verify_sha "$PREVIOUS" "$OLD_SUM"
     else
-        download "$API/tags/v$OLD" "$WORK/old.json" "旧版本 v$OLD 元数据"
-        [ "$(jsonfilter -i "$WORK/old.json" -e '@.tag_name')" = "v$OLD" ] || die '无法预备旧版，原服务未改动。'
+        download "$API/tags/$(release_tag "$OLD")" "$WORK/old.json" "旧版本 $OLD 元数据"
+        [ "$(jsonfilter -i "$WORK/old.json" -e '@.tag_name')" = "$(release_tag "$OLD")" ] || die '无法预备旧版，原服务未改动。'
         mh=$(jsonfilter -i "$WORK/old.json" -e "@.assets[@.name='SHA256SUMS'].digest") || die '旧版缺少校验清单。'
         ph=$(jsonfilter -i "$WORK/old.json" -e "@.assets[@.name='$name'].digest") || die '旧版缺少回滚包。'
         mid=$(jsonfilter -i "$WORK/old.json" -e "@.assets[@.name='SHA256SUMS'].id") || die '没有旧版清单编号。'
@@ -773,7 +784,7 @@ apply() {
     addr=$(jsonfilter -i "$DATA/admin.json" -e '@.Settings.web') || die '未读到控制台地址。'
     dns=$(jsonfilter -i "$DATA/admin.json" -e '@.Settings.dnsAddr') || die '未读到 DNS 地址。'
     ACTIVE=0
-    say "广告卫士 v$current 软件包已安装，服务已启动。尚未验证设备流量。"
+    say "广告卫士 $current 软件包已安装，服务已启动。尚未验证设备流量。"
     say "控制台：http://$addr/　DNS 监听：$dns"
     case "$addr" in 127.*|'[::1]'*) warn '控制台仅监听本机，请使用 SSH 隧道。' ;; esac
     say '全新安装默认账号 root，初始密码 password。请在可信内网立即改密。原有密码和配置继续有效。'

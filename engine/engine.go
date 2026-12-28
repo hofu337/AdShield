@@ -25,16 +25,18 @@ import (
 var invalid = errors.New("invalid")
 
 type Engine struct {
-	dir      string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	stop     sync.Once
-	servers  []*dns.Server
-	serving  atomic.Int32
-	probeMu  sync.Mutex
-	probe    atomic.Pointer[diagnosticRequest]
-	upstream atomic.Value
+	dir          string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	wg           sync.WaitGroup
+	stop         sync.Once
+	servers      []*dns.Server
+	cache        dnsCache
+	serving      atomic.Int32
+	listenerLost chan struct{}
+	probeMu      sync.Mutex
+	probe        atomic.Pointer[diagnosticRequest]
+	upstream     atomic.Value
 	// Installed once before starting listeners. Only the OpenWrt supervisor
 	// can publish an independent, prevalidated WAN resolver.
 	Gateway  func() string
@@ -128,6 +130,7 @@ func New(dir, upstream string) (*Engine, error) {
 	if e.low {
 		capacity = 32
 	}
+	e.listenerLost = make(chan struct{}, 1)
 	e.slots = make(chan struct{}, capacity)
 	e.upstream.Store(upstream)
 	e.trial.Store("")
@@ -241,7 +244,7 @@ func (e *Engine) validate(p *policy) error {
 		}
 		ids[f.ID] = true
 		urls[f.URL] = true
-		names, err := e.readFeed(f)
+		names, err := e.loadSnapshot(f)
 		if err != nil {
 			// Local caches are disposable. A migrated backup schedules a fresh download.
 			f.reset()

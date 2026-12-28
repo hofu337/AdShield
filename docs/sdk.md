@@ -18,7 +18,7 @@
 | ath79/generic | mips_24kc | mips softfloat |
 | ramips/mt7621 | mipsel_24kc | mipsle softfloat |
 
-18 份 SDK 归档按上游摘要校验。[targets.tsv](../packaging/sdk/targets.tsv) 依次列出解包目录、版本、板级目标、包架构、文件名。对应摘要在 [SDK-SHA256SUMS](../packaging/sdk/SDK-SHA256SUMS)。两个版本的 rockchip/armv8 资料均包含 NanoPi R5S，实机仍需核实固件报告的包架构。21.02.7、22.03.7 和 23.05.6 仅在 x86_64 虚拟机复用 24.10.5 IPK。请区分编译、离线包验证和实际启动，详见[验证摘要](compatibility.md)。
+18 份 SDK 归档按上游摘要校验。[targets.tsv](../packaging/sdk/targets.tsv) 依次列出解包目录、版本、板级目标、包架构、文件名。对应摘要在 [SDK-SHA256SUMS](../packaging/sdk/SDK-SHA256SUMS)。两个版本的 rockchip/armv8 资料均包含 NanoPi R5S，实机仍需核实固件报告的包架构。历史验证中的 21.02.7、22.03.7 和 23.05.6 在 x86_64 虚拟机复用 24.10.5 IPK。请区分编译、离线包验证和实际启动，详见[验证摘要](compatibility.md)。
 
 ## 已运行的跨主机构建
 
@@ -55,7 +55,7 @@ if [ -n "${APK_SIGN_KEY:-}" ]; then
 fi
 ```
 
-构建入口在临时目录交叉编译五种静态 ELF，完成各 SDK 的离线安装测试与外部服务封装。输出路径必须为空。校验入口会拒绝丢失、多余或内容变化的文件。请同时核验来源可信的外层清单。仅需个别目标时，以下示例选择 x86 和 Rockchip 四份 SDK。
+构建入口在临时目录交叉编译五种静态 ELF，完成各 SDK 的离线安装测试。输出路径必须为空。校验入口会拒绝丢失、多余或内容变化的文件。请同时核验来源可信的外层清单。仅需个别目标时，以下示例选择 x86 和 Rockchip 四份 SDK。
 
 ```sh
 python3 -B packaging/sdk/build_sdk.py \
@@ -66,17 +66,17 @@ cp packaging/openwrt/manage.sh dist/openwrt/
 (cd dist && find openwrt -type f -print | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS)
 ```
 
-只构建一种格式时可以去掉另一类参数。默认从当前源码编译。传入 `--binaries /path/to/bin` 可复用可信的 `linux-amd64/adshield` 与 `linux-arm64/adshield`，此时必须保证它们与当前源码对应。给已存在其他架构或爱快外部包的目录追加包后，应对整个发布目录重新生成摘要。
+只构建一种格式时可以去掉另一类参数。默认从当前源码编译。传入 `--binaries /path/to/bin` 可复用可信的 `linux-amd64/adshield` 与 `linux-arm64/adshield`，此时必须保证它们与当前源码对应。给已存在其他架构的目录追加包后，应对整个发布目录重新生成摘要。
 
 `--test-install` 在临时根中执行安装、字节和执行权限比对、卸载及配置保留验证。离线测试禁用目标脚本，另需隔离虚拟机或实机验证 procd、DNS 与回滚。驱动在主机上验证安装钩子及包内属主。
 
-## r9 发布校验
+## 0.2.0 发布校验
 
 生成发布附件时，[istore.py](../packaging/istore.py) 读取 `MAKESELF_ARCHIVE` 指向的 Makeself 2.5.0 官方源码归档并校验摘要。每个 `.run` 包含同一架构的已核验 IPK 和 APK、安装入口及许可材料。安装包 ZIP 的 `istore/` 目录收录相同的九份文件，`packages/` 目录保留 SDK 构建结果。上方复验命令检查包内容，实际上传测试见 [iStore 说明](istore.md#复验上传流程)。
 
-1. r9 沿用 [adshield-r4.pem](../packaging/openwrt/adshield-r4.pem) 公钥。正式 APK 构建需要授权的签名环境。构建工具从 `APK_SIGN_KEY` 读取签名文件位置，未设置时只生成未签名开发包。请勿把私钥或签名环境配置提交到仓库。IPK 使用 SHA-256 校验。
-2. [assets.py](../packaging/assets.py) 对照公钥检查安装器及 `manage.sh`，用临时信任目录逐个验签，拒绝未签名或不匹配的 APK。它生成 9 个 IPK、9 个 APK、9 个 iStore `.run`、2 个 Linux 旁路归档、管理脚本、安装包 ZIP、扩展 ZIP 和外层清单，共 33 个附件。构建过程不上传附件，也不会向系统信任库添加公钥。
-3. `dist-release/SHA256SUMS` 仅覆盖安装包 ZIP 的 `packages/` 目录，`dist-assets/SHA256SUMS` 对应 GitHub 发布文件。复核官方 r9 附件时用 `cmp SHA256SUMS dist-assets/SHA256SUMS` 核对外层清单。发布新的修订前需要更新该版本清单及安装器内固定的清单摘要，再核对[安装文档](install.md)的脚本摘要。保留旧版清单校验与恢复路径。
+1. 0.2.0 沿用 [adshield-r4.pem](../packaging/openwrt/adshield-r4.pem) 公钥。正式 APK 构建需要授权的签名环境。构建工具从 `APK_SIGN_KEY` 读取签名文件位置，未设置时只生成未签名开发包。请勿把私钥或签名环境配置提交到仓库。IPK 使用 SHA-256 校验。
+2. [assets.py](../packaging/assets.py) 对照公钥检查安装器及 `manage.sh`，用临时信任目录逐个验签，拒绝未签名或不匹配的 APK。它生成 9 个 IPK、9 个 APK、9 个 iStore `.run`、管理脚本、安装包 ZIP、扩展 ZIP 和外层清单，共 31 个附件。构建过程不上传附件，也不会向系统信任库添加公钥。
+3. `dist-release/SHA256SUMS` 仅覆盖安装包 ZIP 的 `packages/` 目录，`dist-assets/SHA256SUMS` 对应 GitHub 发布文件。复核官方 0.2.0 附件时用 `cmp SHA256SUMS dist-assets/SHA256SUMS` 核对外层清单。发布新的修订前需要更新该版本清单及安装器内固定的清单摘要，再核对[安装文档](install.md)的脚本摘要。保留旧版清单校验与恢复路径。
 4. [签名策略](install.md#签名策略更新与回退)与 APK 分别校验。策略只传送识别标签或 AI 批量限制。授权维护者在对应通道增加修订号后，用 [sign_policy.py](../packaging/sign_policy.py) 对该通道重新签名。只接受源码目录外、仅文件所有人可访问的签名文件。运行 `go test -count=1 -run '^TestPolicyChannels$' .` 验证两个通道和回退行为。自建发行版若更换公钥，需要同时处理安装脚本、编译时嵌入的公钥、策略签名和旧版回滚信任。
 
 ## 完整 Linux SDK 的另一种入口

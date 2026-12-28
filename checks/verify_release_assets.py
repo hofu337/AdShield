@@ -75,7 +75,7 @@ def read_manifest(path):
 
 
 def verify(tag, path):
-    if not re.fullmatch(r"v[0-9][A-Za-z0-9._-]*", tag):
+    if not re.fullmatch(r"(?:v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+|[0-9]+\.[0-9]+\.[0-9]+)", tag):
         raise ValueError("版本标签格式错误")
     hashes = read_manifest(path)
     release = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/tags/{tag}"))
@@ -111,7 +111,7 @@ def verify(tag, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", default="v0.1.0-r9")
+    parser.add_argument("--tag", default="0.2.0")
     parser.add_argument("--manifest", type=Path, default=Path(__file__).resolve().parents[1] / SUMS)
     parser.add_argument("--report", type=Path, help="全部通过后写入 JSON 报告")
     args = parser.parse_args()

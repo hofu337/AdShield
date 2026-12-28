@@ -72,6 +72,7 @@ def verify_ipk(pkg, arch):
                     continue
                 control = inside.extractfile('./control').read().decode().splitlines()
                 build.require(('Architecture: '+arch) in control, 'IPK architecture')
+                build.require(('Version: '+build.VER) in control, 'IPK version')
                 build.require(inside.extractfile('./postinst-pkg').read().strip() ==
                               (HERE.parent/'openwrt/postinst').read_bytes().strip(), 'postinst')
                 build.require('./prerm-pkg' not in inside.getnames() and
@@ -81,6 +82,7 @@ def verify_ipk(pkg, arch):
 def verify_apk(pkg, arch):
     build.run('apk', 'verify', '--allow-untrusted', pkg)
     dump = build.run('apk', 'adbdump', pkg)
+    build.require(('version: '+build.VER) in [s.strip() for s in dump.splitlines()], 'APK version')
     build.require('arch: '+arch in dump and 'xattrs:' not in dump and
                   all(h+':' in dump for h in ['post-install', 'post-upgrade', 'pre-deinstall']),
                   'APK metadata')

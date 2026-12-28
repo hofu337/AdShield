@@ -3,8 +3,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=adshield
-PKG_VERSION:=0.1.0
-PKG_RELEASE:=9
+# An empty release keeps SDK package metadata equal to the numeric app version.
+PKG_VERSION:=0.2.0
+PKG_RELEASE:=
 PKG_MAINTAINER:=AdShield contributors
 PKG_LICENSE:=MIT
 ADSHIELD_SRC?=$(realpath $(TOPDIR)/package/adshield/source)
