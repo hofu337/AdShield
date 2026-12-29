@@ -138,10 +138,13 @@ func cacheUpstream(t testing.TB) (string, *atomic.Int32) {
 	return pc.LocalAddr().String(), count
 }
 
-func TestCacheLivePolicy(t *testing.T) {
+func TestCacheLivePolicyAndProbes(t *testing.T) {
 	addr, calls := cacheUpstream(t)
 	e := fresh(t)
-	setUpstream(t, e, addr)
+	e.SetUpstream(addr)
+	if err := e.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
 	w := &clientWriter{from: &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 2000}}
 	query := func(name string, kind uint16, block bool) {
 		t.Helper()
@@ -165,24 +168,54 @@ func TestCacheLivePolicy(t *testing.T) {
 		}
 	}
 	query("store.example.org.", dns.TypeAAAA, false)
-	installLocal(t, e, "other.test", "ads.example.net")
+	send(t, e, "rule", `{"kind":"black","action":"add","domains":["ads.example.net"]}`)
 	query("store.example.org.", dns.TypeAAAA, true)
-	installLocal(t, e, "ads.example.net", "ads.example.net")
+	send(t, e, "rule", `{"kind":"white","action":"add","domains":["ads.example.net"]}`)
 	query("store.example.org.", dns.TypeAAAA, false)
-	installLocal(t, e, "ads.example.net", "store.example.org")
+	send(t, e, "rule", `{"kind":"black","action":"add","domains":["store.example.org"]}`)
 	query("store.example.org.", dns.TypeAAAA, true)
 	query("example.com.", dns.TypeA, false)
 	query("example.com.", dns.TypeA, false)
 	if calls.Load() != 2 {
 		t.Fatal("cache misses", calls.Load())
 	}
-	if s := e.DNSStats(); s.Requests != 6 || s.Total != 2 {
-		t.Fatal(s)
+	if m, _ := e.DiagnosticQuery(false, dns.TypeA, time.Second); m == nil || calls.Load() != 3 {
+		t.Fatal("diagnostic did not reach upstream")
+	}
+	if s := e.summary().(map[string]any); s["requests"] != uint64(6) || s["total"] != uint64(2) {
+		t.Fatal("cache bypassed accounting", s)
 	}
 	second, other := cacheUpstream(t)
-	setUpstream(t, e, second)
+	e.SetUpstream(second)
 	query("example.com.", dns.TypeA, false)
 	if other.Load() != 1 {
 		t.Fatal("upstream change ignored")
+	}
+}
+
+func BenchmarkDNSForward(b *testing.B) {
+	addr, _ := cacheUpstream(b)
+	e, err := New(b.TempDir(), addr)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer e.Close()
+	q := new(dns.Msg).SetQuestion("example.org.", dns.TypeA)
+	for _, mode := range []string{"upstream", "cache"} {
+		b.Run(mode, func(b *testing.B) {
+			client := ""
+			if mode == "cache" {
+				client = "10.0.0.1"
+			}
+			if m, failure := e.forward(q, false, client, addr); m == nil || failure != "" {
+				b.Fatal("warmup")
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if m, failure := e.forward(q, false, client, addr); m == nil || failure != "" {
+					b.Fatal("query failed")
+				}
+			}
+		})
 	}
 }

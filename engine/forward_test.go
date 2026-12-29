@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,7 +47,9 @@ func TestUpstreamOutcomes(t *testing.T) {
 		t.Fatal("upstream startup")
 	}
 	e := fresh(t)
-	setUpstream(t, e, pc.LocalAddr().String())
+	if err := e.SetUpstream(pc.LocalAddr().String()); err != nil {
+		t.Fatal(err)
+	}
 	w := &clientWriter{from: &net.UDPAddr{IP: net.ParseIP("192.168.0.2"), Port: 2101}}
 	for _, c := range []struct {
 		name, code string
@@ -71,12 +75,20 @@ func TestUpstreamOutcomes(t *testing.T) {
 		}
 		if c.code != "" {
 			s := e.DNSStats()
-			if s.DNSErrors[c.code] != 1 || s.Unmatched != 0 || s.Total != 0 {
+			if s.DNSErrors[c.code] != 1 || s.Unmatched != 0 || s.Total != 0 || e.DNSActivity()["192.168.0.2"].Filtered != 0 {
 				t.Fatal(c.code, s)
+			}
+			logs := send(t, e, "logs", `{"category":"error"}`).(map[string]any)["items"].([]entry)
+			if len(logs) == 0 || !strings.Contains(logs[0].Message, c.code) {
+				t.Fatal(c.code, logs)
 			}
 		}
 	}
-	if s := e.DNSStats(); s.Requests != 5 || s.Unmatched != 1 || len(s.DNSErrors) != 4 {
+	send(t, e, "rule", `{"kind":"white","action":"add","domains":["normal.test"]}`)
+	e.ServeDNS(w, new(dns.Msg).SetQuestion("normal.test.", dns.TypeAAAA).SetEdns0(65535, false))
+	e.Configure("192.168.0.10", 100)
+	e.ServeDNS(w, new(dns.Msg).SetQuestion("outside.test.", dns.TypeA).SetEdns0(65535, false))
+	if s := e.DNSStats(); s.Requests != 7 || s.Unmatched != 1 || s.Allowed != 1 || s.Excluded != 1 || len(s.DNSErrors) != 4 {
 		t.Fatal(s)
 	}
 }
@@ -86,18 +98,45 @@ type failedDNSWriter struct{ clientWriter }
 func (*failedDNSWriter) WriteMsg(*dns.Msg) error { return net.ErrClosed }
 
 func TestFailureCounters(t *testing.T) {
-	e := fresh(t)
-	w := &clientWriter{from: &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 15157}}
-	q := new(dns.Msg).SetQuestion("ads.example.com.", dns.TypeA)
-	e.ServeDNS(&failedDNSWriter{*w}, q)
-	for range cap(e.slots) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "totals.json"), []byte(`{"Stats":{"Requests":10,"Total":4}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(dir, "127.0.0.1:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	w := clientWriter{from: &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 2102}}
+	send(t, e, "rule", `{"kind":"black","action":"add","domains":["ads.test"]}`)
+	q := new(dns.Msg).SetQuestion("ads.test.", dns.TypeA)
+	for len(e.slots) < cap(e.slots) {
 		e.slots <- struct{}{}
 	}
-	e.ServeDNS(w, q)
-	if s := e.DNSStats(); s.Requests != 2 || s.Total != 0 || s.DNSErrors["WRITE_FAILED"] != 1 || s.DNSErrors["BUSY"] != 1 {
+	e.ServeDNS(&w, q)
+	if w.msg == nil || w.msg.Rcode != dns.RcodeServerFailure {
+		t.Fatal(w.msg)
+	}
+	for len(e.slots) > 0 {
+		<-e.slots
+	}
+	e.ServeDNS(&failedDNSWriter{w}, q)
+	s := e.DNSStats()
+	if s.Total != 4 || s.Requests != 12 || s.DNSErrors["WRITE_FAILED"] != 1 || s.DNSErrors["BUSY"] != 1 {
+		t.Fatal(s)
+	}
+	s.DNSErrors["BUSY"] = 8
+	e.Close()
+	next, err := New(dir, "127.0.0.1:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if s := next.DNSStats(); s.Total != 4 || s.DNSErrors["BUSY"] != 1 {
 		t.Fatal(s)
 	}
 }
+
 func TestSlowTCPReader(t *testing.T) {
 	t.Parallel()
 	c, peer := net.Pipe()
@@ -112,5 +151,19 @@ func TestSlowTCPReader(t *testing.T) {
 		}
 	case <-time.After(4 * time.Second):
 		t.Fatal("TCP writer stuck")
+	}
+}
+
+func TestCoreCountsWithoutClientHistory(t *testing.T) {
+	e, err := NewCore(t.TempDir(), "127.0.0.1:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	e.account(time.Now(), "10.0.0.1", "deny.test", true, decision{block: true}, "")
+	e.account(time.Now(), "10.0.0.1", "slow.test", true, decision{}, "TIMEOUT")
+	s := e.DNSStats()
+	if s.Total != 1 || s.Requests != 2 || s.DNSErrors["TIMEOUT"] != 1 || len(e.history) != 0 || len(e.log) != 0 {
+		t.Fatal(s)
 	}
 }

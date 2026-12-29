@@ -1,46 +1,102 @@
-// DNS forwarding and sinkhole ported from
+// DNS forwarding, sinkhole and per-client accounting ported from
 // esp32-c3-adblock, Copyright (c) 2026 zed, MIT. See LICENSE.esp32-c3-adblock.
 package engine
 
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/miekg/dns"
 	"golang.org/x/net/netutil"
+	"golang.org/x/net/publicsuffix"
 )
 
-// Start binds both transports to the one endpoint chosen by the administrator.
-func (e *Engine) Start() error {
-	if len(e.servers) != 0 || e.ctx.Err() != nil {
-		return errors.New("服务已经启动或关闭")
+// Start binds one administrator-selected endpoint for both transports.
+func (e *Engine) Start(listen string) error {
+	e.tx.Lock()
+	defer e.tx.Unlock()
+	p := e.live.Load()
+	if e.core && p.local == nil {
+		return invalid
 	}
-	listen := e.live.Load().listen
+	addr, err := netip.ParseAddrPort(listen)
+	ip := addr.Addr()
+	if err != nil || ip.Is4In6() || ip.Zone() != "" || !(ip.IsLoopback() || ip.IsPrivate()) || len(e.servers) != 0 || e.ctx.Err() != nil {
+		return invalid
+	}
+	if _, err := parseUpstream(p.upstream, addr); err != nil {
+		return err
+	}
+	return e.serveAt(addr.String())
+}
+
+// ListenerLost signals a supervised restart when an activated socket exits.
+func (e *Engine) ListenerLost() <-chan struct{} { return e.listenerLost }
+
+// A stalled TCP reader must not hold a forwarding slot or prevent shutdown.
+// The DNS library sets deadlines on accepted reads but writes directly to Conn.
+type boundedListener struct{ net.Listener }
+type boundedConn struct{ net.Conn }
+
+func (l boundedListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return boundedConn{c}, nil
+}
+func (c boundedConn) Write(b []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(b)
+}
+
+func listenError(protocol string, err error) error {
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return fmt.Errorf("DNS %s 监听地址已被占用，请先停用冲突服务或调整监听地址 (%w)", protocol, syscall.EADDRINUSE)
+	}
+	var op *net.OpError
+	if errors.As(err, &op) {
+		err = op.Err
+	}
+	return fmt.Errorf("DNS %s 监听失败 (%w)", protocol, err)
+}
+
+func (e *Engine) serveAt(listen string) error {
 	tcp, err := net.Listen("tcp", listen)
 	if err != nil {
+		return listenError("TCP", err)
+	}
+	bound := tcp.Addr().(*net.TCPAddr).AddrPort()
+	if _, err := parseUpstream(e.live.Load().upstream, bound); err != nil {
+		tcp.Close()
 		return err
 	}
 	udp, err := net.ListenPacket("udp", tcp.Addr().String())
 	if err != nil {
 		tcp.Close()
-		return err
+		return listenError("UDP", err)
 	}
 	servers := []*dns.Server{
 		{Handler: e, Net: "udp", PacketConn: udp, UDPSize: 4096},
 		{Handler: e, Net: "tcp", Listener: boundedListener{netutil.LimitListener(tcp, cap(e.slots))}, ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
 	}
+	e.servers = servers
 	for _, srv := range servers {
 		started := make(chan error, 2)
 		var activated atomic.Bool
 		srv.NotifyStartedFunc = func() {
 			activated.Store(true)
+			e.serving.Add(1)
 			started <- nil
 		}
 		e.wg.Add(1)
@@ -48,7 +104,7 @@ func (e *Engine) Start() error {
 			defer e.wg.Done()
 			err := srv.ActivateAndServe()
 			if err != nil {
-				log.Printf("%s 监听退出：%v", srv.Net, err)
+				e.Log("error", "DNS "+strings.ToUpper(srv.Net)+" 监听意外中止")
 			}
 			started <- err
 			if activated.Load() && e.ctx.Err() == nil {
@@ -57,15 +113,19 @@ func (e *Engine) Start() error {
 				default:
 				}
 			}
+			if activated.Load() {
+				e.serving.Add(-1)
+			}
 		}()
 		if err = <-started; err != nil {
 			_ = udp.Close()
 			_ = tcp.Close()
-			return err
+			e.servers = nil
+			return listenError(strings.ToUpper(srv.Net), err)
 		}
 	}
-	e.servers = append(e.servers, servers...)
-
+	e.listen = bound
+	e.Log("system", "DNS 服务已启动，TCP 和 UDP 均已就绪")
 	return nil
 }
 
@@ -88,25 +148,6 @@ func blocked(q *dns.Msg) *dns.Msg {
 	return m
 }
 
-// A stalled TCP reader must not hold a forwarding slot or prevent shutdown.
-// The DNS library sets deadlines on accepted reads but writes directly to Conn.
-type boundedListener struct{ net.Listener }
-type boundedConn struct{ net.Conn }
-
-func (l boundedListener) Accept() (net.Conn, error) {
-	c, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-	return boundedConn{c}, nil
-}
-func (c boundedConn) Write(b []byte) (int, error) {
-	if err := c.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
-		return 0, err
-	}
-	return c.Conn.Write(b)
-}
-
 // Each upstream exchange owns a connected socket. Use a fresh ID on the wire and
 // verify the complete question before restoring the client ID.
 func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.Msg, string) {
@@ -119,30 +160,27 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.M
 			return m, ""
 		}
 	}
-	// Cap repeated in-flight questions as well as total work, even for
-	// a forwarding cycle beyond the local process.
-	{
-		key := q.Question[0]
-		key.Name = strings.ToLower(key.Name)
-		e.flightMu.Lock()
-		if e.flights == nil {
-			e.flights = make(map[dns.Question]int)
-		}
-		if e.flights[key] >= 4 {
-			e.flightMu.Unlock()
-			return nil, "BUSY"
-		}
-		e.flights[key]++
-		e.flightMu.Unlock()
-		defer func() {
-			e.flightMu.Lock()
-			e.flights[key]--
-			if e.flights[key] == 0 {
-				delete(e.flights, key)
-			}
-			e.flightMu.Unlock()
-		}()
+	// Bound repeated queries independently of which upstream is configured.
+	question := q.Question[0]
+	question.Name = strings.ToLower(question.Name)
+	e.flightMu.Lock()
+	if e.flights == nil {
+		e.flights = make(map[dns.Question]int)
 	}
+	if e.flights[question] >= 4 {
+		e.flightMu.Unlock()
+		return nil, "BUSY"
+	}
+	e.flights[question]++
+	e.flightMu.Unlock()
+	defer func() {
+		e.flightMu.Lock()
+		e.flights[question]--
+		if e.flights[question] == 0 {
+			delete(e.flights, question)
+		}
+		e.flightMu.Unlock()
+	}()
 	ctx, cancel := context.WithTimeout(e.ctx, 4*time.Second)
 	defer cancel()
 	copyQ := q.Copy()
@@ -196,6 +234,63 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.M
 	}
 }
 
+// One local self-test at a time. The source socket, transaction and question
+// identify the request without any wire flag a client could use to opt out.
+type diagnosticRequest struct {
+	source   netip.AddrPort
+	id       uint16
+	question dns.Question
+	blocked  atomic.Bool
+}
+
+// DiagnosticQuery traverses the bound UDP listener and normal policy path.
+// Only built-in public test names can be used. A zero upstream answer alone
+// cannot establish that this engine blocked the request.
+func (e *Engine) DiagnosticQuery(filter bool, kind uint16, timeout time.Duration) (*dns.Msg, bool) {
+	if !e.Running() || (kind != dns.TypeA && kind != dns.TypeAAAA) {
+		return nil, false
+	}
+	e.probeMu.Lock()
+	defer e.probeMu.Unlock()
+	c := dns.Client{Timeout: timeout}
+	conn, err := c.Dial(e.servers[0].PacketConn.LocalAddr().String())
+	if err != nil {
+		return nil, false
+	}
+	defer conn.Close()
+	src, err := netip.ParseAddrPort(conn.LocalAddr().String())
+	if err != nil {
+		return nil, false
+	}
+	name := "example.com"
+	if filter {
+		name = ""
+		ip, now := src.Addr().Unmap(), time.Now().Unix()
+		if !e.filterClient(ip.String(), ip.IsLoopback(), now) {
+			return nil, false
+		}
+		p := e.live.Load()
+		for _, n := range []string{"ad.doubleclick.net", "ad4.sina.com.cn", "pagead2.googlesyndication.com", "adreq.vivo.com.cn"} {
+			if p.clientDecision(n, now, p.Clients[ip.String()]).block {
+				name = n
+				break
+			}
+		}
+		if name == "" {
+			return nil, false
+		}
+	}
+	q := new(dns.Msg).SetQuestion(name+".", kind)
+	request := &diagnosticRequest{source: src, id: q.Id, question: q.Question[0]}
+	e.probe.Store(request)
+	defer e.probe.Store(nil)
+	m, _, err := c.ExchangeWithConn(q, conn)
+	if err != nil || m == nil || !m.Response || m.Truncated || m.Rcode != dns.RcodeSuccess || len(m.Question) != 1 || m.Question[0] != request.question {
+		return nil, false
+	}
+	return m, request.blocked.Load()
+}
+
 func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	client, err := netip.ParseAddrPort(w.RemoteAddr().String())
 	if err != nil || !local(client.Addr()) {
@@ -206,29 +301,48 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeRefused))
 		return
 	}
-
+	name := host(q.Question[0].Name)
+	ip := client.Addr().Unmap().String()
+	now := time.Now()
+	tcp := w.RemoteAddr().Network() == "tcp"
+	diagnostic := e.probe.Load()
+	if diagnostic != nil && (tcp || diagnostic.source != client || diagnostic.id != q.Id || diagnostic.question != q.Question[0]) {
+		diagnostic = nil
+	}
 	select {
 	case e.slots <- struct{}{}:
 		defer func() { <-e.slots }()
 	default:
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeServerFailure))
-		e.account(0, "BUSY")
+		if diagnostic == nil {
+			e.account(now, ip, name, false, decision{}, "BUSY")
+		}
 		return
 	}
-	// The request, upstream choice and alias checks use one configuration.
+	filtered := e.filterClient(ip, client.Addr().IsLoopback(), now.Unix())
 	p := e.live.Load()
-	name := host(q.Question[0].Name)
-	result := p.decide(name)
+	result := decision{}
+	if name != "" && filtered {
+		result = p.clientDecision(name, now.Unix(), p.Clients[ip])
+	}
 	var failure string
 	var reply *dns.Msg
-	tcp := w.RemoteAddr().Network() == "tcp"
-	if result == localBlock {
+	if result.block {
 		reply = blocked(q)
 	} else {
-		reply, failure = e.forward(q, tcp, client.Addr().Unmap().String(), p.upstream)
-		if failure == "" && name != "" && result == 0 && len(reply.Answer) > 0 {
-			result = p.aliasDecision(reply)
-			if result == localBlock {
+		cacheClient := ip
+		if diagnostic != nil || name == "" {
+			cacheClient = ""
+		}
+		reply, failure = e.forward(q, tcp, cacheClient, p.upstream)
+		if failure == "" && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 0 {
+			// Honor new console exceptions without mixing local list and
+			// upstream generations during a configuration reload.
+			if latest := e.live.Load(); latest.local == p.local && latest.upstream == p.upstream {
+				p = latest
+			}
+			result = p.aliasDecision(reply, time.Now().Unix(), p.Clients[ip])
+			if result.block {
 				reply = blocked(q)
 			}
 		}
@@ -243,15 +357,21 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		}
 		reply.Truncate(size)
 	}
-
+	if diagnostic != nil {
+		diagnostic.blocked.Store(result.block)
+		_ = w.WriteMsg(reply)
+		return
+	}
 	if err := w.WriteMsg(reply); err != nil {
 		failure = "WRITE_FAILED"
 	}
-	e.account(result, failure)
+	// A protected name bypasses automatic blocking immediately. Only a
+	// positive address answer may qualify it for persistent allow-listing.
+	if result.protected && !positiveAddress(reply) {
+		filtered = false
+	}
+	e.account(time.Now(), ip, name, filtered, result, failure)
 }
-
-// Do not infer aliases or cache a synthetic address from a test network.
-var fakeIP = netip.MustParsePrefix("198.18.0.0/15")
 
 // Only follow IN records reachable from the question. Do not infer a
 // redirection from unrelated Answer rows, Additional records, partial
@@ -325,9 +445,15 @@ func addressPath(m *dns.Msg, path *aliasPath) int {
 	return 0
 }
 
+func positiveAddress(m *dns.Msg) bool {
+	var path aliasPath
+	return addressPath(m, &path) > 0
+}
+
 // A CNAME query may end at the alias itself. HTTPS and SVCB can also
 // steer clients to a different origin without any address records. Inspect
-// only a single unambiguous route rooted at the question.
+// only a single unambiguous route rooted at the question. Never use hints
+// or an alias alone as positive evidence for automatic allow-listing.
 func servicePath(m *dns.Msg, path *aliasPath) int {
 	q := m.Question[0]
 	if m.Truncated || m.Rcode != dns.RcodeSuccess || q.Qclass != dns.ClassINET {
@@ -376,7 +502,72 @@ func servicePath(m *dns.Msg, path *aliasPath) int {
 	return 0
 }
 
-// For alias inference only, protect shared and sensitive destinations.
+func (p *policy) aliasDecision(m *dns.Msg, now int64, client clientRules) decision {
+	// Avoid name normalization and policy lookups for ordinary RRsets.
+	for _, rr := range m.Answer {
+		switch rr.Header().Rrtype {
+		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
+			return p.inspectAliases(m, now, client)
+		}
+	}
+	return decision{}
+}
+
+func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decision {
+	var path aliasPath
+	count := addressPath(m, &path)
+	if count == 0 && len(m.Question) == 1 {
+		switch m.Question[0].Qtype {
+		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
+			count = servicePath(m, &path)
+		}
+	}
+	var match decision
+	for i, n := range path[:count] {
+		d := p.clientDecision(n, now, client)
+		// An exception anywhere in the validated chain wins, including
+		// after a suspected tracker. Avoid blocking shared content hosts.
+		if !d.block && (d.scoped || d.hit != "") {
+			return d
+		}
+		if d.protected || sensitive(n) {
+			return decision{}
+		}
+		if i > 0 && d.block && (!d.subscribed || d.trusted) {
+			match = d
+			match.alias = n
+		}
+	}
+	return match
+}
+
+type decision struct {
+	scoped     bool
+	alias      string
+	block      bool
+	hit        string
+	protected  bool
+	subscribed bool
+	trusted    bool
+}
+
+// Exact, reviewable first-party endpoints for secure login, payments,
+// updates, challenge and connectivity checks. No wildcard auto-allow.
+var protected = map[string]bool{
+	"accounts.google.com": true, "login.microsoftonline.com": true, "login.live.com": true,
+	"appleid.apple.com": true, "account.apple.com": true, "idmsa.apple.com": true,
+	"challenges.cloudflare.com": true, "www.recaptcha.net": true, "captcha.gtimg.com": true,
+	"passport.bilibili.com": true, "passport.baidu.com": true, "login.taobao.com": true,
+	"passport.jd.com": true, "open.weixin.qq.com": true, "login.weixin.qq.com": true,
+	"auth.openai.com": true,
+	"open.alipay.com": true, "cashier.alipay.com": true, "pay.weixin.qq.com": true, "www.paypal.com": true,
+	"download.windowsupdate.com": true, "update.microsoft.com": true, "swscan.apple.com": true,
+	"downloads.openwrt.org": true, "github.com": true, "raw.githubusercontent.com": true,
+	"captive.apple.com": true, "www.msftconnecttest.com": true, "connectivitycheck.gstatic.com": true,
+	"www.apple.com": true, "www.microsoft.com": true, "www.baidu.com": true, "www.google.com": true,
+	"www.youtube.com": true, "www.bilibili.com": true, "www.taobao.com": true, "www.jd.com": true,
+}
+
 func sensitive(n string) bool {
 	for part := range strings.SplitSeq(n, ".") {
 		switch part {
@@ -386,49 +577,106 @@ func sensitive(n string) bool {
 	}
 	return false
 }
-
-func (p *policy) aliasDecision(m *dns.Msg) uint64 {
-	for _, rr := range m.Answer {
-		switch rr.Header().Rrtype {
-		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
-			var path aliasPath
-			count := addressPath(m, &path)
-			if count == 0 && len(m.Question) == 1 {
-				switch m.Question[0].Qtype {
-				case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
-					count = servicePath(m, &path)
-				}
-			}
-			var result uint64
-			protected := false
-			for _, n := range path[:count] {
-				protected = protected || sensitive(n)
-				switch p.decide(n) {
-				case localAllow:
-					return localAllow
-				case localBlock:
-					result = localBlock
-				}
-			}
-			if protected {
-				return 0
-			}
-			return result
-		}
+func adLabel(n string) bool {
+	first, _, _ := strings.Cut(n, ".")
+	switch first {
+	case "ad", "ads", "adsense", "adserver", "adservice", "doubleclick", "adtrack", "advertising", "adclick", "admob", "adsdk", "adservices":
+		return true
 	}
-	return 0
+	return strings.HasPrefix(first, "ads-") || strings.HasPrefix(first, "ad-")
 }
 
-// An exception on any ancestor wins, even over a more specific block.
-func (p *policy) decide(n string) uint64 {
-	var result uint64
-	for strings.Contains(n, ".") {
-		mask := p.local.lookup(n, fnv40(n))
-		if mask&localAllow != 0 {
-			return localAllow
-		}
-		result |= mask & localBlock
-		_, n, _ = strings.Cut(n, ".")
+// These labels require a live exact subscription match. Do not reuse
+// them to broaden the set of names eligible for remote model requests.
+func dedicatedAdHost(n string) bool {
+	first, rest, _ := strings.Cut(n, ".")
+	head, _, _ := strings.Cut(first, "-")
+	// Only subdomains qualify. In ad4.com.cn the tail is a public
+	// suffix, so the label belongs to the site's apex.
+	if !strings.HasPrefix(head, "ad") && head != "guanggao" {
+		return false
 	}
-	return result
+	suffix, _ := publicsuffix.PublicSuffix(rest)
+	if rest == suffix {
+		return false
+	}
+	switch head {
+	case "guanggao", "adapi", "adcdn", "adscdn", "adlog", "adreq", "adpush", "adx", "adxlog", "adxserver", "adexchange", "adnetwork", "adserving", "advert", "adverts", "adserver", "adservers", "advertiser", "adclicks", "adtracker", "adunit", "adslot", "adtech", "adsdk", "adservice", "adservices":
+		return true
+	}
+	for _, prefix := range []string{"ads", "ad", "adserver"} {
+		digits, ok := strings.CutPrefix(head, prefix)
+		if ok && len(digits) > 0 && len(digits) <= 3 && strings.Trim(digits, "0123456789") == "" {
+			return true
+		}
+	}
+	return false
+}
+func (p *policy) trustedEvidence(n string, evidence uint64) bool {
+	enabled := p.enabled
+	mask := evidence & enabled
+	if mask == 0 {
+		return false
+	}
+	if mask&(mask-1) != 0 || evidence&adEvidence != 0 {
+		return true
+	}
+	if len(p.labels) == 0 {
+		return false
+	}
+	label, rest, _ := strings.Cut(n, ".")
+	if _, ok := slices.BinarySearch(p.labels, label); !ok {
+		return false
+	}
+	suffix, _ := publicsuffix.PublicSuffix(rest)
+	return rest != suffix && !sensitive(n) && !protected[n]
+}
+func (p *policy) decide(n string, now int64) decision {
+	// Scan every applicable allow exception before any deny, preserving
+	// the upstream parent walk only for explicitly configured tree rules.
+	var manual Rule
+	auto := ""
+	localDeny := false
+	for key := n; strings.Contains(key, "."); {
+		if p.local != nil {
+			mask := p.local.lookup(key, fnv40(key))
+			if mask&localAllow != 0 {
+				return decision{hit: "local allow"}
+			}
+			localDeny = localDeny || mask&localBlock != 0
+		}
+		if r, ok := p.White[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
+			return decision{hit: r.Batch + " " + key}
+		}
+		if r, ok := p.Black[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
+			if r.Source == "manual" && manual.Domain == "" {
+				manual = r
+			} else if r.Source == "subscription" {
+				auto = r.Batch + " " + key
+			}
+		}
+		_, key, _ = strings.Cut(key, ".")
+	}
+	if manual.Domain != "" {
+		return decision{block: true, hit: manual.Batch + " " + manual.Domain}
+	}
+	if localDeny {
+		return decision{block: true, hit: "local block"}
+	}
+	if protected[n] {
+		return decision{protected: true}
+	}
+	if sensitive(n) {
+		return decision{}
+	}
+	evidence := p.unified.lookup(n, fnv40(n))
+	mask := evidence & p.enabled
+	if mask != 0 {
+		trusted := p.trustedEvidence(n, evidence)
+		if !trusted {
+			auto = ""
+		}
+		return decision{block: true, subscribed: true, hit: auto, trusted: trusted}
+	}
+	return decision{}
 }

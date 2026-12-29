@@ -8,8 +8,7 @@ import (
 func TestListenerFailureRecovery(t *testing.T) {
 	for _, idx := range []int{0, 1} {
 		e := fresh(t)
-		e.live.Load().listen = "127.0.0.1:0"
-		if err := e.Start(); err != nil {
+		if err := e.Start("127.0.0.1:0"); err != nil {
 			t.Fatal(err)
 		}
 		if err := e.servers[idx].Shutdown(); err != nil {
