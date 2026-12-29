@@ -9,9 +9,7 @@ start_service() {
     awk -F: '$1=="adshield" && $3>0 && $4>0 {safe=1} END{exit !safe}' /etc/passwd || return 1
     awk -F: '$1=="adshield" && $3>0 {safe=1} END{exit !safe}' /etc/group || return 1
     procd_open_instance instance1
-    procd_set_param command /usr/sbin/adshield -data /etc/adshield
-    procd_set_param user adshield
-    procd_set_param group adshield
+    procd_set_param command /usr/sbin/adshield -service -data /etc/adshield
     procd_set_param respawn 20 5 5
     procd_set_param stdout 1
     procd_set_param stderr 1
@@ -26,7 +24,10 @@ dns_signal() {
     pid=$(ubus call service list '{"name":"adshield"}' |
         jsonfilter -q -e '@.adshield.instances.instance1.pid') || return 1
     case "$pid" in ''|0|1|*[!0-9]*) return 1 ;; esac
-    [ "$(readlink "/proc/$pid/exe")" = /usr/sbin/adshield ] || return 1
+    case "$(readlink "/proc/$pid/exe")" in
+        /usr/sbin/adshield|"/usr/sbin/adshield (deleted)") ;;
+        *) return 1 ;;
+    esac
     kill "-$1" "$pid"
 }
 

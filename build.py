@@ -8,6 +8,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import sys
 
 
 def sha(data):
@@ -58,8 +59,21 @@ tar -xzf "$work/files.tar.gz" -C "$work"
 sh "$work/install.sh" "$@"
 exit 0
 '''.encode()
-out = Path("dist")
+out = Path(sys.argv[1]) if len(sys.argv) == 2 else Path("dist")
 out.mkdir(exist_ok=True)
-(out / name).write_bytes(header + payload)
-(out / "SHA256SUMS").write_text(f"{sha(header + payload)}  {name}\n")
-print((out / "SHA256SUMS").read_text(), end="")
+archive_name = f"adshield-{version}-linux-arm64.tar.gz"
+standalone = io.BytesIO()
+with tarfile.open(fileobj=standalone, mode="w", format=tarfile.GNU_FORMAT) as tar:
+    for path, content in files.items():
+        if path in {"adshield.init", "install.sh", "SHA256SUMS"}:
+            continue
+        if path in {"adshield.conf", "allow.txt", "block.txt"}:
+            path = "config/" + path
+        info = tarfile.TarInfo(path)
+        info.size = len(content)
+        info.mode = 0o755 if path == "adshield" else 0o644
+        tar.addfile(info, io.BytesIO(content))
+packages = {archive_name: gzip.compress(standalone.getvalue(), mtime=0), name: header + payload}
+for path, contents in packages.items():
+    (out / path).write_bytes(contents)
+(out / "SHA256SUMS").write_text("".join(f"{sha(v)}  {k}\n" for k, v in packages.items()))

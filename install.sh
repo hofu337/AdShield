@@ -34,7 +34,7 @@ cleanup() {
         rm -f "$BIN" "$INIT"
         echo '安装未完成，已撤销本次程序部署。' >&2
     fi
-    if [ "$fresh" = 1 ]; then
+    if [ "$fresh" = 1 ] && [ ! -d "$DATA/state" ]; then
         for name in $FILES; do rm -f "$DATA/$name"; done
         rm -f "$MARK"
         rmdir "$DATA"
@@ -90,7 +90,8 @@ fi
 "$stage/adshield" -check -data "$rules" || die '配置或名单检查失败。'
 if [ "$action" = check ]; then echo '文件、程序和配置检查通过。'; exit 0; fi
 
-# The daemon only reads configuration. Only root can edit or replace files.
+"$stage/adshield" -preflight -data "$rules" || die '监听检查未通过，未安装。'
+# Only root edits the listener and local lists. The worker owns runtime state.
 (
     set +u
     . /lib/functions.sh
@@ -110,6 +111,14 @@ if [ ! -d "$DATA" ]; then
     chown root:adshield "$DATA"
     chmod 0750 "$DATA"
 fi
+if absent "$DATA/state"; then
+    mkdir "$DATA/state"
+    chown adshield:adshield "$DATA/state"
+    chmod 0700 "$DATA/state"
+fi
+[ -d "$DATA/state" ] && [ ! -L "$DATA/state" ] &&
+    ls -ld "$DATA/state" | awk '$1=="drwx------" && $3=="adshield" {ok=1} END{exit !ok}' ||
+    die '服务状态目录权限异常，未覆盖。'
 installing=1
 cat "$stage/adshield" > "$BIN"
 cat "$stage/adshield.init" > "$INIT"
@@ -117,8 +126,12 @@ sha256sum "$BIN" "$INIT" > "$MARK"
 chmod 0755 "$BIN" "$INIT"
 "$INIT" enable
 "$INIT" start
-sleep 2
-"$INIT" running instance1 >/dev/null &&
-    "$INIT" stats || die '服务启动失败，请检查配置、端口和系统日志。'
+tries=0
+until "$INIT" running instance1 >/dev/null 2>&1 && "$BIN" -health -data "$DATA" >/dev/null 2>&1; do
+    tries=$((tries+1))
+    [ "$tries" -lt 15 ] || die '服务启动失败，请检查配置、监听占用和系统日志。'
+    sleep 1
+done
+"$INIT" stats || die '服务启动失败，请检查配置、端口和系统日志。'
 installing=0 fresh=0
 echo 'AdShield 独立服务已启动。请核对 /etc/adshield/adshield.conf 中的监听地址与上游设置。'
