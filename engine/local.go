@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,10 +18,10 @@ const (
 )
 
 // Reject an entire malformed local edit, never widen a cosmetic or URL rule
-// to a domain suffix. Remote subscriptions have a separate, tolerant grammar.
+// to a domain suffix.
 func localNames(file string, data []byte) ([]string, error) {
 	if file != "allow.txt" && file != "block.txt" || len(data) > localBytes {
-		return nil, invalid
+		return nil, fmt.Errorf("名单名称无效或超过 5 MiB")
 	}
 	seen := make(map[string]bool)
 	var names []string
@@ -85,16 +86,7 @@ func CheckLocalRules(name string, r io.Reader) error {
 	return err
 }
 
-// WriteLocalRules validates one complete file before syncing and renaming it.
-// Install both files before requesting one reload.
-func WriteLocalRules(path string, data []byte) error {
-	if _, err := localNames(filepath.Base(path), data); err != nil {
-		return err
-	}
-	return writeAtomic(path, data)
-}
-
-func readLocal(path string, before os.FileInfo) ([]string, error) {
+func readLocal(path string, before os.FileInfo) ([]byte, error) {
 	if !before.Mode().IsRegular() || before.Size() > localBytes {
 		return nil, fmt.Errorf("%s 需要不超过 5 MiB 的普通文件", filepath.Base(path))
 	}
@@ -114,48 +106,107 @@ func readLocal(path string, before os.FileInfo) ([]string, error) {
 	if int64(len(data)) != before.Size() {
 		return nil, fmt.Errorf("%s 读取时大小发生变化", filepath.Base(path))
 	}
-	return localNames(filepath.Base(path), data)
+	return data, nil
 }
 
-// ReloadLocalRules publishes a single immutable generation for both lists.
-// Legacy installations without local files keep their existing policy.
-func (e *Engine) ReloadLocalRules(dir string) (allow, block int, err error) {
+type policy struct {
+	listen, upstream string
+	local            *index
+	allow, block     int
+}
+
+func parseSettings(b []byte) (*policy, error) {
+	if len(b) > 4096 {
+		return nil, fmt.Errorf("adshield.conf 超过 4 KiB")
+	}
+	values := map[string]string{}
+	for i, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if _, seen := values[key]; !ok || seen || (key != "listen" && key != "upstream") {
+			return nil, fmt.Errorf("adshield.conf 第 %d 行存在重复或无效配置", i+1)
+		}
+		values[key] = strings.TrimSpace(val)
+	}
+	listen, err := netip.ParseAddrPort(values["listen"])
+	if err != nil || listen.Port() < 1024 || listen.Addr().Is4In6() || listen.Addr().Zone() != "" ||
+		!(listen.Addr().IsLoopback() || listen.Addr().IsPrivate()) {
+		return nil, fmt.Errorf("listen 必须为回环或私网 IP，端口须在 1024 到 65535 之间")
+	}
+	p := &policy{listen: listen.String()}
+	if _, ok := values["upstream"]; !ok {
+		return nil, fmt.Errorf("缺少 upstream 配置项，如需禁用转发请明确设置 upstream=")
+	}
+	if values["upstream"] == "" {
+		return p, nil
+	}
+	up, err := netip.ParseAddrPort(values["upstream"])
+	if err != nil || up.Port() == 0 || up.Addr().Zone() != "" || up.Addr().Is4In6() ||
+		!(up.Addr().IsLoopback() || up.Addr().IsGlobalUnicast()) {
+		return nil, fmt.Errorf("upstream 需要 IP:端口 或 [IPv6]:端口，留空可关闭转发")
+	}
+	if up == listen {
+		return nil, fmt.Errorf("上游不能指向自身监听地址")
+	}
+	p.upstream = up.String()
+	return p, nil
+}
+
+// Reload publishes both lists and the upstream together. A rejected edit
+// leaves the running listener and its last complete policy untouched.
+func (e *Engine) Reload() error {
 	e.tx.Lock()
 	defer e.tx.Unlock()
-	previous := e.live.Load()
-	paths := [2]string{filepath.Join(dir, "allow.txt"), filepath.Join(dir, "block.txt")}
-	left, aerr := os.Lstat(paths[0])
-	right, berr := os.Lstat(paths[1])
-	if !e.core && previous.local == nil && os.IsNotExist(aerr) && os.IsNotExist(berr) {
-		return 0, 0, nil
+	paths := [3]string{"adshield.conf", "allow.txt", "block.txt"}
+	var before [3]os.FileInfo
+	for i, name := range paths {
+		paths[i] = filepath.Join(e.dir, name)
+		info, err := os.Lstat(paths[i])
+		if err != nil {
+			return err
+		}
+		before[i] = info
 	}
-	if aerr != nil {
-		return 0, 0, aerr
-	}
-	if berr != nil {
-		return 0, 0, berr
-	}
-	white, err := readLocal(paths[0], left)
+	cfg, err := readLocal(paths[0], before[0])
 	if err != nil {
-		return 0, 0, err
+		return err
 	}
-	black, err := readLocal(paths[1], right)
+	p, err := parseSettings(cfg)
 	if err != nil {
-		return 0, 0, err
+		return err
 	}
-	idx := new(index)
-	idx.add(white, localAllow)
-	idx.add(black, localBlock)
-	idx.finish()
-	for i, before := range []os.FileInfo{left, right} {
-		now, err := os.Lstat(paths[i])
-		if err != nil || !os.SameFile(before, now) || before.Size() != now.Size() || !before.ModTime().Equal(now.ModTime()) {
-			return 0, 0, fmt.Errorf("%s 在加载时发生变化，请重试", filepath.Base(paths[i]))
+	if prev := e.live.Load(); prev != nil && p.listen != prev.listen {
+		return fmt.Errorf("监听地址变化需要重启 AdShield，本次配置未生效")
+	}
+	p.local = new(index)
+	for i, mask := range []uint64{localAllow, localBlock} {
+		path := paths[i+1]
+		data, err := readLocal(path, before[i+1])
+		if err != nil {
+			return err
+		}
+		names, err := localNames(filepath.Base(path), data)
+		if err != nil {
+			return err
+		}
+		p.local.add(names, mask)
+		if mask == localAllow {
+			p.allow = len(names)
+		} else {
+			p.block = len(names)
 		}
 	}
-	next := previous.clone()
-	next.local = idx
-	next.refreshMembership()
-	e.live.Store(next)
-	return len(white), len(black), nil
+	p.local.finish()
+	for i, info := range before {
+		after, err := os.Lstat(paths[i])
+		if err != nil || !os.SameFile(info, after) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+			return fmt.Errorf("%s 在加载时发生变化，请重试", filepath.Base(paths[i]))
+		}
+	}
+	e.live.Store(p)
+	return nil
 }

@@ -1,10 +1,6 @@
 package engine
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -18,14 +14,16 @@ func TestUpstreamParity(t *testing.T) {
 	}
 }
 func TestCollisionDefense(t *testing.T) {
-	i := makeIndex([]string{"blocked.test"})
+	i := new(index)
+	i.add([]string{"blocked.test"}, localBlock)
+	i.finish()
 	h := fnv40("blocked.test")
 	for j := 0; j < 3; j++ {
-		if !i.has("blocked.test", h) || i.has("allowed.test", h) {
+		if i.lookup("blocked.test", h) != localBlock || i.lookup("allowed.test", h) != 0 {
 			t.Fatal("false match under forced collision")
 		}
 	}
-	if makeIndex(nil).has("empty.test", 0) {
+	if new(index).lookup("empty.test", 0) != 0 {
 		t.Fatal("empty")
 	}
 }
@@ -34,100 +32,5 @@ func TestOriginalParserCases(t *testing.T) {
 		if host(bad) != "" {
 			t.Error("not rejected", bad)
 		}
-	}
-	input := `! Title
-||ads.example.com^
-||also.example.com^$script
-@@||ignored.example.org^
-||ignored.example.org^
-||ads.example.com^
-baidu.com##div.ad
-example.org#@#.ad
-tmall.com#?#.popup
-ordinary.site ##.popup
-normal.host #@#.ad
-# plain hosts comment
-0.0.0.0 ads.example.com tracker.example.com # comment
-127.0.0.1 metrics.example.com
-www.DoMaiN.com.
-::1 ipv6.example.com
-`
-	names, err := parseList(input, 100)
-	if err != nil || !slices.Equal(names, []string{"ads.example.com", "ipv6.example.com", "metrics.example.com", "tracker.example.com", "www.domain.com"}) {
-		t.Fatal(names, err)
-	}
-	for _, bad := range []string{"", "<html>", "ads.test\n<htmL>", "a.test\nb.test\nc.test"} {
-		if _, err := parseList(bad, 2); err == nil {
-			t.Fatal(bad)
-		}
-	}
-}
-func TestDefaultLists(t *testing.T) {
-	base := os.Getenv("ADSHIELD_LIST_DIR")
-	if base == "" {
-		t.Skip("optional real list fixtures, see docs/engine.md")
-	}
-	for _, file := range []string{"awa.txt", "hgz.txt"} {
-		raw, err := os.ReadFile(filepath.Join(base, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		names, err := parseList(string(raw), 160000)
-		if err != nil {
-			t.Fatal(err)
-		}
-		idx := makeIndex(names)
-		for _, n := range names {
-			if !idx.has(n, fnv40(n)) {
-				t.Fatal("miss", n)
-			}
-		}
-		t.Logf("%s: %d unique DNS entries, %d bytes", file, len(names), len(raw))
-	}
-}
-func BenchmarkLookup100K(b *testing.B) {
-	names := make([]string, 100000)
-	for i := range names {
-		names[i] = fmt.Sprintf("ads%d.example.com", i)
-	}
-	p := newPolicy()
-	p.Feeds[0].idx = makeIndex(names)
-	p.reindex()
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if !p.decide(names[i%len(names)], 1).block {
-			b.Fatal("miss")
-		}
-	}
-}
-
-// The two distinct DNS names collide under the unmodified 40-bit FNV-1a.
-// Exercise the whole policy path, including repeated positive cache hits.
-func TestRealFNV40Collision(t *testing.T) {
-	const a, b = "endpoint-2kqge2lg3kc30.test", "endpoint-q4q9bho0lbz5.test"
-	if fnv40(a) != 0x40b8e02a1c || fnv40(b) != fnv40(a) || host(a) != a || host(b) != b {
-		t.Fatal("invalid domain pair")
-	}
-	p := newPolicy()
-	for _, tc := range []struct {
-		names          []string
-		blockA, blockB bool
-	}{
-		{[]string{a}, true, false},
-		{[]string{b}, false, true},
-		{[]string{b, a}, true, true},
-	} {
-		p.Feeds[0].idx = makeIndex(tc.names)
-		p.reindex()
-		for i := 0; i < 10; i++ {
-			if p.decide(a, 1).block != tc.blockA || p.decide(b, 1).block != tc.blockB {
-				t.Fatalf("cross-domain match or miss with indexed names %q", tc.names)
-			}
-		}
-	}
-	p.White[b] = Rule{Domain: b, Enabled: true, Source: "manual"}
-	if p.decide(b, 1).block || !p.decide(a, 1).block {
-		t.Fatal("allow exception leaked across a hash collision")
 	}
 }
