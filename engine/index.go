@@ -3,12 +3,10 @@
 package engine
 
 import (
-	"errors"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
-	"unicode"
 
 	"golang.org/x/net/publicsuffix"
 )
@@ -28,7 +26,6 @@ type item struct {
 	hash uint64
 }
 type index struct {
-	feeds   int
 	rows    []item
 	buckets [1025]int
 	cache   [256]atomic.Uint64
@@ -36,27 +33,14 @@ type index struct {
 
 const hashMask uint64 = (1 << 40) - 1
 
-// After removing the 40 hash bits, 16 bits identify sources and one
-// records the label check. No suffix parsing on the DNS query path.
-const adEvidence uint64 = 1 << 16
-
 func (s *index) add(names []string, mask uint64) {
 	s.rows = slices.Grow(s.rows, len(names))
 	for _, n := range names {
 		s.rows = append(s.rows, item{n, fnv40(n) | (mask << 40)})
 	}
-	s.feeds++
 }
 
-func makeIndex(names []string) *index {
-	s := new(index)
-	s.add(names, 1)
-	s.finish()
-	return s
-}
-
-// Low 40 bits retain the original FNV key. Bits 40..55 encode the exact
-// contributing subscriptions without increasing the size of an index row.
+// Low 40 bits are the hash. The next two bits represent the allow and block lists.
 func (s *index) finish() {
 	slices.SortFunc(s.rows, func(a, b item) int {
 		if x, y := a.hash&hashMask, b.hash&hashMask; x != y {
@@ -73,9 +57,6 @@ func (s *index) finish() {
 			s.rows[used-1].hash |= v.hash
 			continue
 		}
-		if adLabel(v.name) || dedicatedAdHost(v.name) {
-			v.hash |= adEvidence << 40
-		}
 		s.rows[used] = v
 		used++
 		s.buckets[((v.hash&hashMask)>>30)+1]++
@@ -87,7 +68,6 @@ func (s *index) finish() {
 	}
 }
 
-func (s *index) has(n string, h uint64) bool { return s.lookup(n, h) != 0 }
 func (s *index) lookup(n string, h uint64) uint64 {
 	if s == nil {
 		return 0
@@ -150,99 +130,4 @@ func host(n string) string {
 		return ""
 	}
 	return n
-}
-
-// The subscription grammar is intentionally narrow. Unsupported cosmetic and
-// path-specific rules must never be truncated into broader host blocks.
-func parseList(body string, limit int) ([]string, error) {
-	// Most feeds are already one name per line. Bound the initial map by
-	// both the input size and the row budget, including for all-comment feeds.
-	denied := make(map[string]struct{}, max(0, min(limit, len(body)/24, 100000)))
-	except := map[string]struct{}{}
-	for raw := range strings.SplitSeq(strings.TrimPrefix(body, "\ufeff"), "\n") {
-		if len(raw) >= 64<<10 {
-			return nil, errors.New("subscription line too long")
-		}
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.ContainsAny(line[:1], "#;!/[") {
-			continue
-		}
-		if strings.HasPrefix(line, "<") {
-			return nil, errors.New("invalid subscription content")
-		}
-		// dnsmasq address rules are accepted only with an explicit
-		// sinkhole target. Never convert upstream routes to blocks.
-		if rest, ok := strings.CutPrefix(line, "address=/"); ok {
-			domain, value, ok := strings.Cut(rest, "/")
-			if !ok || (value != "0.0.0.0" && value != "::" && value != "#") {
-				continue
-			}
-			line = host(domain)
-			if line == "" {
-				continue
-			}
-		}
-		if strings.ContainsAny(line, "$*/?@") && !strings.HasPrefix(line, "@@||") {
-			continue
-		}
-		if strings.Contains(line, "##") || strings.Contains(line, "#@#") || strings.Contains(line, "#?#") || strings.Contains(line, "#%#") {
-			continue
-		}
-		if i := strings.IndexByte(line, '#'); i >= 0 {
-			if line[i-1] != ' ' && line[i-1] != '\t' {
-				continue
-			}
-			line = strings.TrimSpace(line[:i])
-		}
-		allow := strings.HasPrefix(line, "@@||")
-		if allow {
-			line = line[2:]
-		}
-		if strings.HasPrefix(line, "||") {
-			line = strings.TrimSuffix(line[2:], "^")
-		}
-		if i := strings.IndexFunc(line, unicode.IsSpace); i >= 0 {
-			switch line[:i] {
-			case "0.0.0.0", "127.0.0.1", "::1", "::":
-				line = line[i:]
-			default:
-				continue
-			}
-		}
-		for d := range strings.FieldsSeq(line) {
-			name := host(d)
-			if name == "" {
-				continue
-			}
-			if allow {
-				except[name] = struct{}{}
-			} else {
-				denied[name] = struct{}{}
-			}
-			if len(denied)+len(except) > limit {
-				return nil, errors.New("subscription too large")
-			}
-		}
-	}
-	for name := range except {
-		delete(denied, name)
-	}
-	if len(denied) == 0 {
-		return nil, errors.New("no usable DNS rule")
-	}
-	names := make([]string, 0, len(denied))
-	// Pack small strings into bounded pages. A retained name must not
-	// keep an entire HTTP response or a discarded feed generation alive.
-	var page strings.Builder
-	for n := range denied {
-		if page.Cap()-page.Len() < len(n) {
-			page.Reset()
-			page.Grow(4096)
-		}
-		start := page.Len()
-		page.WriteString(n)
-		names = append(names, page.String()[start:])
-	}
-	slices.Sort(names)
-	return names, nil
 }

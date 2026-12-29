@@ -54,9 +54,6 @@ func (e *Engine) cacheSlot(q *dns.Msg, client, addr string, tcp bool) (*atomic.P
 		k.udpSize = opt.UDPSize()
 	}
 	count := len(e.cache)
-	if e.low {
-		count /= 4
-	}
 	h := fnv40(question.Name) ^ fnv40(client) ^ uint64(question.Qtype)
 	return &e.cache[h&uint64(count-1)], k
 }
@@ -90,8 +87,7 @@ func cacheAnswer(k answerKey, m *dns.Msg) *cachedAnswer {
 		return nil
 	}
 	for _, name := range path[:n] {
-		if _, icann := publicsuffix.PublicSuffix(name); !icann || strings.HasSuffix(name, ".arpa") ||
-			strings.HasSuffix(name, ".adshield-check.example.com") {
+		if _, icann := publicsuffix.PublicSuffix(name); !icann || strings.HasSuffix(name, ".arpa") {
 			return nil
 		}
 	}

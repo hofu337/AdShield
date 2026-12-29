@@ -1,81 +1,60 @@
-<p align="center"><img src="web/logo.svg" width="72" alt="广告卫士盾牌标志"></p>
-<h1 align="center">广告卫士 AdShield</h1>
-<p align="center">面向多种路由器固件的 DNS 广告过滤与规则管理工具</p>
-<p align="center"><a href="https://github.com/hofu337/AdShield/releases/latest"><b>下载安装包</b></a>　·　<a href="docs/targets.md">查找设备</a>　·　<a href="docs/install.md">安装指南</a>　·　<a href="docs/ui.md">使用指南</a>　·　<a href="https://github.com/hofu337/AdShield/releases/latest/download/SHA256SUMS">SHA-256 校验</a></p>
+# AdShield 独立 DNS 过滤服务
 
-## SSH 一键安装
+AdShield 只处理发到自身监听地址的 DNS 查询。随包提供本地黑白名单，支持 UDP、TCP、A 和 AAAA 查询。程序不修改系统解析器、DHCP 或防火墙，不重启其他服务，也不自动下载规则。
 
-适用于运行 OpenWrt、Kwrt、iStoreOS、ImmortalWrt 或 FriendlyWrt 的兼容路由器。以管理员身份登录 SSH，任选一条命令。安装器会检查固件、包管理器、架构和可用资源，并校验下载文件。
+## 安装
 
-**wget**
+面向带 procd 的 Linux ARM64（aarch64）环境。将可信来源的 `.run` 和配套 `SHA256SUMS` 放在同一目录，使用 root 执行以下命令。
 
 ```sh
-(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" install)
+sha256sum -c SHA256SUMS && sh ./AdShield-0.3.0-linux-arm64.run
 ```
 
-**curl**
+安装器离线校验后部署程序和初始配置，创建或复用低权限服务账号，启用开机启动并立即运行。命令末尾加 `check` 可只检查包与配置，不占用端口。旧插件、非托管配置目录或已安装的服务会阻止覆盖。请保留旧版备份，此包不迁移旧版配置，也不会撤销设备上已有的网络设置。
+
+## 手动配置
+
+配置文件为 `/etc/adshield/adshield.conf`，以下是出厂内容。
+
+```ini
+listen=127.0.0.1:5354
+upstream=
+```
+
+- **默认只在本机监听。** 可选一个回环或私网 IP，端口范围为 1024 至 65535。UDP 和 TCP 同时绑定此地址。更改监听地址后仅重启 AdShield。
+- **上游默认为空。** 此时黑名单仍生效，其余请求（包括白名单）返回 `SERVFAIL` 并记录 `NO_UPSTREAM`。需解析普通域名时，由管理员在等号后填入一个可用的 `IP:端口` 或 `[IPv6]:端口`。保留两行配置，避免上游直接或间接转回本服务。
+- 在 `/etc/adshield/allow.txt` 和 `/etc/adshield/block.txt` 中每行写一个域名。白名单优先，两份名单均匹配子域名，支持 hosts 格式与 `||example.org^`。每份至少一条有效规则。初始黑名单只含一个测试域名和三个广告域名，可按需扩充。
+- 保存时保留文件属主、组与权限（`root:adshield`、`0640`），建议在同一目录写好临时文件再改名替换。上游与两份名单一起重载，校验失败时进程继续使用上一份有效配置。重启前请修正磁盘上的错误。
 
 ```sh
-(s=$(mktemp) && trap 'rm -f "$s"' EXIT && curl -q -fL --proto '=https' --proto-redir '=https' -o "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" install)
+adshield -check && /etc/init.d/adshield reload_rules
+/etc/init.d/adshield stats
+logread -e adshield | tail -10
 ```
 
-想先确认环境，可将末尾的 `install` 换成 `check`。也可以[按架构手动安装](docs/install.md)或[在 iStore 上传安装包](docs/istore.md)。
-
-### 已安装却没有请求？
-
-进入 **网络检测 → DNS 接入 → 测试连接**，查看 dnsmasq、回环监听、独立上游及已载入的订阅规则。满足条件时，可以确认后[临时接入 DNS 并验证或回滚](docs/install.md#dns-接入)。也可通过 SSH [仅试用一台设备](docs/install.md#单设备接入)。安装本身不会更改全网 DNS。
-
-## 核心功能
-
-- **DNS 过滤**　国内外广告规则合并去重，匹配时复核完整域名。全局白名单优先，支持按设备设置规则。
-- **自动观察**　默认在本地分析域名和别名链，依据规则证据更新名单。可选 AI 提供判断建议。[了解识别机制](docs/engine.md)
-- **实时管理**　从网页查看查询量、拦截趋势和订阅状态，管理黑白名单，检查 DNS 链路。支持手机浏览器和 20 种界面语言。
-- **规则维护**　按计划更新已启用的订阅，支持配置备份与恢复。需要页面元素过滤时可选用[浏览器扩展](docs/browser.md)。
-
-DNS 过滤以域名为单位，无法可靠分离同一域名上的广告与正文。
-
-## 平台与设备
-
-覆盖 x86_64、ARM64、ARMv7 和大端、小端 MIPS 的多种包架构。正式版及 SNAPSHOT 均按运行环境匹配，opkg 使用 IPK，apk-tools 使用 OpenWrt APK。iStore 可上传 `.run` 文件。
-
-<!-- BEGIN packaging/targets.py -->
-
-| 设备类别 | 目标型号数量 | 安装包下载入口 |
-|---|---:|---|
-| [OpenWrt 开源路由器](docs/targets.md#openwrt) | 1034 | [IPK、APK 与 iStore](docs/targets.md#istore) |
-| [x86_64 软路由](docs/targets.md#x86) | 23 | [x86_64 安装包](docs/targets.md#pkg-x86_64) |
-| **合计** | **1057** | [全部下载](https://github.com/hofu337/AdShield/releases/latest) |
-
-<!-- END packaging/targets.py -->
-
-数量按目标型号统计。具体可用性取决于硬件修订、固件架构、内存与存储空间。请查阅[设备明细](docs/targets.md)和[验证记录](docs/compatibility.md)确认测试范围。
-
-## 首次使用
-
-1. 在可信局域网打开 **LuCI → 服务 → 广告卫士 AdShield**，或使用安装结束时显示的管理地址，默认端口为 `8088`。
-2. 全新安装使用独立管理账号 `root` 和初始密码 `password`。请立即通过右上角账号菜单修改密码。升级沿用原密码。管理页默认使用 HTTP，请勿开放到公网。
-3. 在 **规则订阅** 查看更新时间与有效规则数，再到 **网络检测** 核对解析结果。默认由 AdShield 监听 `127.0.0.1:5354`，上游为原有的 dnsmasq `127.0.0.1:53`。只有送到 AdShield 的查询会被过滤。请避免将上游指回 AdShield。
-
-[管理界面指南](docs/ui.md) · [配置与故障排查](docs/install.md) · [订阅与名单策略](docs/engine.md)
-
-## 升级与卸载
-
-升级前请备份配置并保留旧安装包。卸载前请先让使用 AdShield 的客户端切回可用的 DNS。
-
-**升级并保留配置**
+如已安装 dig，可在本机直接验证黑名单，无需设置上游。
 
 ```sh
-(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" update)
+dig @127.0.0.1 -p 5354 ads.example.com A +short
+dig @127.0.0.1 -p 5354 ads.example.com AAAA +tcp +short
 ```
 
-**卸载并保留配置**
+预期分别为 `0.0.0.0` 与 `::`。服务只统计本进程收到的有效请求，重启后清零。`requests` 是请求数，`total` 是拦截数，`allowed` 是白名单放行数，`unmatched` 是未命中数，失败另计入 `dnsErrors`。请求数为零时先确认测试是否发到监听地址。超时记为 `TIMEOUT`，上游拒绝记为 `REFUSED`。
+
+直连设备、使用其他解析器或加密 DNS 的应用可能不会向本服务发送请求。DNS 过滤也无法按页面元素区分同一域名下的内容。
+
+## 管理与卸载
 
 ```sh
-(s=$(mktemp) && trap 'rm -f "$s"' EXIT && wget -O "$s" https://raw.githubusercontent.com/hofu337/AdShield/main/install.sh && sh "$s" uninstall)
+/etc/init.d/adshield status
+/etc/init.d/adshield restart
+sh ./AdShield-0.3.0-linux-arm64.run uninstall
 ```
 
-[curl 命令与失败回滚](docs/install.md) · [历史版本](https://github.com/hofu337/AdShield/releases)
+卸载仅移除本安装器托管的程序和启动项，保留配置、名单及服务账号，供重新安装时使用。
 
-## 开源与致谢
+## 构建与许可
 
-[项目许可证](LICENSE) · [第三方许可](licenses/) · [来源清单](docs/sources.md) · [上游 esp32-c3-adblock](https://github.com/M-Abozaid/esp32-c3-adblock) · [原始版权声明](engine/LICENSE.esp32-c3-adblock)
+使用 go.mod 指定的 Go 工具链和 Python 3，执行 `go test -race ./...` 和 `python3 build.py`。构建脚本仅生成 Linux ARM64 静态程序的单文件安装包和配套校验清单，输出到 `dist/`。
+
+[MIT 许可](LICENSE) · [第三方许可](licenses/) · [上游 esp32-c3-adblock](https://github.com/M-Abozaid/esp32-c3-adblock) · [原始版权声明](engine/LICENSE.esp32-c3-adblock)
