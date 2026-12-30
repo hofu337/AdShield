@@ -49,6 +49,7 @@ type Engine struct {
 	advice       chan []string
 	slots        chan struct{}
 	low          bool
+	ruleBudget   uint64
 	core         bool
 	// tx serializes configuration commits. The DNS path reads immutable
 	// snapshots and never waits on storage, downloads or model requests.
@@ -148,6 +149,7 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 		return nil, err
 	}
 	e := &Engine{cache: cache.New(), core: core, dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
+	e.ruleBudget = detectBudget()
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		var kb uint64
 		if _, err = fmt.Sscanf(string(b), "MemTotal: %d", &kb); err == nil && kb <= 262144 {
@@ -299,6 +301,9 @@ func (e *Engine) validate(p *policy) error {
 		urls[f.URL] = true
 		names, err := e.loadSnapshot(f)
 		if err != nil {
+			if errors.Is(err, errRuleBudget) && e.live.Load() != nil {
+				return err
+			}
 			// Local caches are disposable. A migrated backup schedules a fresh download.
 			f.reset()
 			e.Log("error", "subscription cache unavailable "+f.ID)
