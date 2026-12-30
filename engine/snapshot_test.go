@@ -105,3 +105,11 @@ func TestVerifiedRollbackAction(t *testing.T) {
 		t.Fatal("bad snapshot changed live policy")
 	}
 }
+
+func TestCronQueuesEnabledFeedsOnly(t *testing.T) {
+	e := &Engine{progress: map[string]string{}, updates: make(chan string, 8)}
+	e.live.Store(newPolicy())
+	if e.RefreshFeeds() != 1 || e.RefreshFeeds() != 0 || <-e.updates != "hagezi" {
+		t.Fatal("refresh policy or deduplication failed")
+	}
+}

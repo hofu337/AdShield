@@ -690,3 +690,15 @@ func (p *policy) refreshMembership() {
 		}
 	}
 }
+
+// RefreshFeeds only enqueues enabled subscriptions. In-flight refreshes
+// already own their queue slot, and downloaded snapshots keep their validators.
+func (e *Engine) RefreshFeeds() int {
+	count := 0
+	for _, f := range e.live.Load().Feeds {
+		if f.Enabled && e.schedule(f.ID) {
+			count++
+		}
+	}
+	return count
+}

@@ -229,7 +229,7 @@ func supervise(dir string, s settings, managed bool, u upgradeOptions, sig <-cha
 		select {
 		case v := <-sig:
 			switch v {
-			case syscall.SIGHUP, syscall.SIGUSR1:
+			case syscall.SIGHUP, syscall.SIGUSR1, syscall.SIGUSR2:
 				_ = child.cmd.Process.Signal(v)
 			default:
 				return nil

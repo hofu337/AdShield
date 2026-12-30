@@ -178,6 +178,7 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 		case v := <-sig:
 			switch v {
 			case syscall.SIGHUP:
+				a.e.Log("audit", "signal reload_rules")
 				next, err := loadSettings(dir)
 				if err == nil && (next.Web != s.Web || next.DNS != s.DNS) {
 					err = errors.New("监听地址变化需要重启 AdShield")
@@ -192,6 +193,10 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 					a.cfg.Settings.Upstream = next.Upstream
 					a.mu.Unlock()
 				}
+			case syscall.SIGUSR2:
+				queued := a.e.RefreshFeeds()
+				a.e.Log("audit", "cron refresh_rules")
+				log.Printf("按条件检查订阅，已排队 %d 项", queued)
 			case syscall.SIGUSR1:
 				data, _ := json.Marshal(a.e.DNSStats())
 				log.Printf("DNS %s", data)
@@ -262,7 +267,7 @@ func run() error {
 		return nil
 	}
 	sig := make(chan os.Signal, 8)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGUSR1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGUSR1, syscall.SIGUSR2)
 	defer signal.Stop(sig)
 	if *worker {
 		return serve(path, s, sig)

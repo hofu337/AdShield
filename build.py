@@ -33,6 +33,7 @@ for path in ["install.sh", "adshield.conf", "allow.txt", "block.txt", "LICENSE"]
     files[path] = Path(path).read_bytes()
 if f"'AdShield {version}'".encode() not in files["install.sh"]:
     raise SystemExit("安装脚本与程序版本不一致")
+files["update/adshield-cron-update.sh"] = Path("update/adshield-cron-update.sh").read_bytes()
 for path in sorted(Path("licenses").glob("*.txt")):
     files[path.as_posix()] = path.read_bytes()
 files["SHA256SUMS"] = "".join(f"{sha(v)}  {k}\n" for k, v in files.items()).encode()
