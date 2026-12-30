@@ -33,6 +33,8 @@ type feed struct {
 	Status                 string `json:"status"`
 	ETag, Modified, Digest string `json:",omitempty"`
 	PreviousDigest         string `json:",omitempty"`
+	SHA256                 string `json:"sha256,omitempty"`
+	CanRollback            bool   `json:"canRollback,omitempty"`
 	idx                    *index
 	mask                   uint64
 	content                [32]byte
@@ -139,6 +141,8 @@ func (e *Engine) subscriptions() any {
 		if !f.Enabled {
 			f.Status = "disabled"
 		}
+		f.SHA256 = f.Digest
+		f.CanRollback = f.PreviousDigest != "" && f.PreviousDigest != f.Digest
 		f.Modified = ""
 		f.Digest = ""
 		f.PreviousDigest = ""
@@ -169,6 +173,34 @@ func (e *Engine) subscription(r request) error {
 			return invalid
 		}
 		return nil
+	case "rollback":
+		f := &p.Feeds[i]
+		if !r.Confirm || f.PreviousDigest == "" || f.PreviousDigest == f.Digest {
+			return invalid
+		}
+		active, previous := f.Digest, f.PreviousDigest
+		// The live policy is immutable. Never publish a partial recovery or
+		// reuse conditional validators belonging to the discarded generation.
+		f.reset()
+		f.Digest = previous
+		names, err := e.readFeed(f)
+		if err != nil || len(names) == 0 {
+			return errors.New("旧规则快照缺失或校验失败，已保留当前版本")
+		}
+		_, limit := e.limits()
+		total := 0
+		for _, other := range p.Feeds {
+			total += other.Count
+		}
+		if total > 2*limit {
+			return invalid
+		}
+		if e.cachedSnapshot(active) {
+			f.PreviousDigest = active
+		}
+		f.idx, f.mask = makeIndex(names), 1
+		f.Updated = time.Now().Unix()
+		p.Updated = f.Updated
 	case "delete":
 		p.Feeds = append(p.Feeds[:i], p.Feeds[i+1:]...)
 	case "save":

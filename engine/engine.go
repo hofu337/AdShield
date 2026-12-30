@@ -93,7 +93,7 @@ type Rule struct {
 }
 type request struct {
 	Kind, Action, Device, Period, Region, Old, Search, Category, Batch, ID, Name, URL string
-	Enabled, Subdomains, Auto                                                         bool
+	Enabled, Subdomains, Auto, Confirm                                                bool
 	Count, Offset, Limit, Seconds                                                     int
 	Domains                                                                           []string
 	Expires                                                                           int64
