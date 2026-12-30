@@ -3,6 +3,7 @@ package main
 import (
 	"adshield/engine"
 	"adshield/netguard"
+	"adshield/upstream"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -116,9 +117,14 @@ func address(s string, bind bool) (netip.AddrPort, bool) {
 func (s settings) valid() bool {
 	w, wok := address(s.Web, true)
 	d, dok := address(s.DNS, true)
-	u, uok := address(s.Upstream, false)
+	uok := upstream.Validate(s.Upstream, func(addr string) error {
+		if addr == s.Web {
+			return bad
+		}
+		return netguard.ValidateUpstream(addr)
+	}) == nil
 	t, err := netip.ParseAddr(s.Trial)
-	return wok && dok && s.DNS == netguard.IPv4 && s.Web != netguard.IPv6 && (s.Upstream == "" || uok && netguard.ValidateUpstream(s.Upstream) == nil) && w.Port() >= 1024 && d.Port() >= 1024 && w != d && d != u && w != u &&
+	return wok && dok && s.DNS == netguard.IPv4 && s.Web != netguard.IPv6 && uok && w.Port() >= 1024 && d.Port() >= 1024 && w != d &&
 		s.Mode == "external" && s.Refresh >= 1 && s.Refresh <= 3600 && s.Limit >= 100 && s.Limit <= 5000 &&
 		(s.Trial == "" || err == nil && local(t) && t.Zone() == "" && t.String() == s.Trial && !t.Is4In6())
 }

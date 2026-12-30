@@ -20,6 +20,7 @@ import (
 
 	"adshield/engine"
 	"adshield/netguard"
+	"adshield/upstream"
 )
 
 const version = "0.3.0"
@@ -81,7 +82,7 @@ func loadSettings(dir string) (settings, error) {
 		return s, errors.New("DNS 只接受双栈回环监听，请手动将 listen 改为 loopback")
 	}
 	if s.Upstream != "" {
-		if err = netguard.ValidateUpstream(s.Upstream); err != nil {
+		if err = upstream.Validate(s.Upstream, netguard.ValidateUpstream); err != nil {
 			return s, err
 		}
 	}

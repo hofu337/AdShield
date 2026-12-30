@@ -192,3 +192,21 @@ func BenchmarkDNSForward(b *testing.B) {
 		})
 	}
 }
+
+func TestECSCacheAcrossClients(t *testing.T) {
+	e := fresh(t)
+	addr, count := cacheUpstream(t)
+	if err := e.SetUpstream(addr); err != nil {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"8.8.8.1", "8.8.8.2", "8.8.9.2"} {
+		q := new(dns.Msg).SetQuestion("example.org.", dns.TypeA).SetEdns0(1232, false)
+		q.IsEdns0().Option = []dns.EDNS0{&dns.EDNS0_SUBNET{Code: dns.EDNS0SUBNET, Family: 1, SourceNetmask: 32, Address: net.ParseIP(ip)}}
+		if m, fail := e.forward(q, false, ip, addr); m == nil || fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	if count.Load() != 2 {
+		t.Fatal(count.Load())
+	}
+}

@@ -51,6 +51,9 @@ func (e *Engine) startAt(endpoints ...string) error {
 			return err
 		}
 	}
+	if e.routes.pool != nil {
+		e.routes.pool.Start(e.ctx)
+	}
 	e.Log("system", "DNS 回环监听已就绪")
 	return nil
 }
@@ -212,50 +215,7 @@ func (e *Engine) exchange(q *dns.Msg, tcp bool, addr string) (*dns.Msg, string) 
 	}()
 	ctx, cancel := context.WithTimeout(e.ctx, 4*time.Second)
 	defer cancel()
-	copyQ := q.Copy()
-	copyQ.Id = dns.Id()
-	// ExchangeContext applies its deadline to the dial and both socket operations.
-	// Do not let a client's EDNS size reserve up to 64 KiB per upstream query.
-	c := dns.Client{Net: "udp", Timeout: 2 * time.Second, UDPSize: 1232}
-	if tcp {
-		c.Net = "tcp"
-	} else if opt := copyQ.IsEdns0(); opt != nil {
-		opt.SetUDPSize(min(1232, max(512, opt.UDPSize())))
-	}
-	for {
-		attempt, stop := context.WithTimeout(ctx, 2*time.Second)
-		m, _, err := c.ExchangeContext(attempt, copyQ, addr)
-		stop()
-		if err != nil {
-			var netErr net.Error
-			if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
-				return nil, "TIMEOUT"
-			}
-			return nil, "TRANSPORT"
-		}
-		if m == nil || !m.Response || m.Opcode != dns.OpcodeQuery || m.Id != copyQ.Id || len(m.Question) != 1 {
-			return nil, "INVALID_REPLY"
-		}
-		a, b := q.Question[0], m.Question[0]
-		if a.Qtype != b.Qtype || a.Qclass != b.Qclass || !strings.EqualFold(a.Name, b.Name) {
-			return nil, "INVALID_REPLY"
-		}
-		if m.Truncated && c.Net == "udp" {
-			c.Net = "tcp"
-			continue
-		}
-		m.Id = q.Id
-		switch m.Rcode {
-		case dns.RcodeRefused:
-			return m, "REFUSED"
-		case dns.RcodeServerFailure:
-			return m, "SERVFAIL"
-		case dns.RcodeSuccess, dns.RcodeNameError:
-		default:
-			return m, "UPSTREAM_ERROR"
-		}
-		return m, ""
-	}
+	return e.route(ctx, addr, q, tcp)
 }
 
 // One local self-test at a time. The source socket, transaction and question

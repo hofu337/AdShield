@@ -5,6 +5,7 @@ package engine
 import (
 	"adshield/cache"
 	"adshield/netguard"
+	"adshield/upstream"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -27,6 +28,7 @@ import (
 var invalid = errors.New("invalid")
 
 type Engine struct {
+	routes       routes
 	trustRelay   atomic.Bool
 	dir          string
 	ctx          context.Context
@@ -115,18 +117,13 @@ func parseUpstream(s string, listen netip.AddrPort) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	a, err := netip.ParseAddrPort(s)
-	ip := a.Addr()
-	if err != nil || a.Port() == 0 || ip.Zone() != "" || ip.Is4In6() || !(ip.IsLoopback() || ip.IsGlobalUnicast()) {
-		return "", errors.New("上游地址无效，请指定有效的 IP 地址和端口")
-	}
-	if err := netguard.ValidateUpstream(s); err != nil {
-		return "", err
-	}
-	if a == listen {
-		return "", errors.New("上游不能指向自身监听地址")
-	}
-	return a.String(), nil
+	err := upstream.Validate(s, func(addr string) error {
+		if addr == listen.String() {
+			return errors.New("上游不能指向自身监听地址")
+		}
+		return netguard.ValidateUpstream(addr)
+	})
+	return s, err
 }
 func newPolicy() *policy {
 	return &policy{Bypass: bypassList{[]string{}, []string{}}, Black: map[string]Rule{}, White: map[string]Rule{}, Auto: true, Feeds: defaults()}
@@ -183,6 +180,10 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	e.pauses.Store(&map[string]int64{})
 	e.restoreStats()
 	e.ctx, e.cancel = context.WithCancel(context.Background())
+	if err = e.configurePool(upstream); err != nil {
+		e.cancel()
+		return nil, err
+	}
 	if !core {
 		e.wg.Add(3)
 		go e.maintain()
@@ -216,6 +217,9 @@ func (e *Engine) SetUpstream(addr string) error {
 	if err != nil {
 		return err
 	}
+	if err = e.configurePool(addr); err != nil {
+		return err
+	}
 	p := *e.live.Load()
 	p.upstream = addr
 	e.live.Store(&p)
@@ -236,6 +240,11 @@ func (e *Engine) Close() {
 		}
 		e.wg.Wait()
 		e.cache.Close()
+		e.routes.Lock()
+		if e.routes.pool != nil {
+			e.routes.pool.Close()
+		}
+		e.routes.Unlock()
 		e.flushLearned()
 		e.saveStats()
 	})

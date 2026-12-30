@@ -164,6 +164,9 @@ func (e *Engine) ReloadLocalRules(dir string, upstream ...string) (allow, block 
 			return 0, 0, fmt.Errorf("%s 在加载时发生变化，请重试", filepath.Base(paths[i]))
 		}
 	}
+	if err = e.configurePool(addr); err != nil {
+		return 0, 0, err
+	}
 	next := previous.clone()
 	next.local, next.upstream = idx, addr
 	next.refreshMembership()

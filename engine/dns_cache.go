@@ -3,6 +3,7 @@ package engine
 import (
 	"adshield/cache"
 	"adshield/netguard"
+	"adshield/upstream"
 	"slices"
 	"strings"
 
@@ -22,7 +23,7 @@ func plainOptions(m *dns.Msg) bool {
 }
 
 func cacheKey(q *dns.Msg, client, addr string, tcp bool) (cache.Key, bool) {
-	if client == "" || len(q.Question) != 1 || q.MsgHdr != (dns.MsgHdr{Id: q.Id, RecursionDesired: true}) || len(q.Answer)+len(q.Ns) != 0 || !plainOptions(q) {
+	if client == "" || len(q.Question) != 1 || q.MsgHdr != (dns.MsgHdr{Id: q.Id, RecursionDesired: true}) || len(q.Answer)+len(q.Ns) != 0 {
 		return cache.Key{}, false
 	}
 	x := q.Question[0]
@@ -32,6 +33,17 @@ func cacheKey(q *dns.Msg, client, addr string, tcp bool) (cache.Key, bool) {
 	k := cache.Key{Name: strings.ToLower(x.Name), Type: x.Qtype, Upstream: addr, TCP: tcp}
 	if opt := q.IsEdns0(); opt != nil {
 		k.UDP = opt.UDPSize()
+		if len(q.Extra) != 1 || opt.Hdr.Name != "." || opt.Hdr.Ttl != 0 || k.UDP < 512 {
+			return cache.Key{}, false
+		}
+		if len(opt.Option) > 0 {
+			k.ECS = upstream.ECSKey(q)
+			if len(opt.Option) != 1 || k.ECS == "" {
+				return cache.Key{}, false
+			}
+		}
+	} else if len(q.Extra) > 0 {
+		return cache.Key{}, false
 	}
 	return k, true
 }
