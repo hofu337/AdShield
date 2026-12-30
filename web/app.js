@@ -548,7 +548,6 @@ function logMessage(row){
     'local analysis only':text('observe','ai','off')
   }
   let status=Object.hasOwn(exact,raw)?exact[raw]:raw
-  if(row.category==='block'&&rest[0])return esc(raw)+' '+btn('newWhite','white','',rest[0],'add')
   if(row.category==='network'&&op==='DNS'){
     const issues=raw.match(/\[(.*?)\]/)?.[1]
     status=text('test',rest[1]||'',...(issues?issues.split(' '):['ok']))
@@ -562,6 +561,17 @@ function logMessage(row){
   }
   return '<span title="'+esc(raw)+'">'+esc(status)+'</span>'
 }
+// The engine supplies the queried domain separately from the alias that
+// matched. Never parse free-form log text into an executable rule.
+function logRule(row){
+  if(!row.domain||!['block','dns'].includes(row.category))return ''
+  return `<div class="actions">${btn('logWhite','white','',row.domain,'add')}${btn('logBlack','black','',row.domain,'add')}</div>`
+}
+function logSource(row){
+  const source=row.source?esc(row.source):''
+  const alias=row.alias?'<bdi dir="ltr">CNAME · '+esc(row.alias)+'</bdi>':''
+  return [source,alias].filter(Boolean).join('<br>')||'—'
+}
 function logs({items}){
   const filters=select('category','category',[['',t('all')],...categories],category)
   const total=items.length
@@ -570,7 +580,8 @@ function logs({items}){
     '<article><div class="between">'+searchBar(filters)+'<div class="actions">'+
     (offset?btn('prev'):'')+'<span>'+(total?n(offset+1)+' – '+n(Math.min(total,offset+limit))+' / ':'')+
     n(total)+'</span>'+(offset+limit<total?btn('next'):'')+'</div></div>'+
-    table(['time','category','message'],items.slice(offset,offset+limit).map(row=>[stamp(row.time),esc(t(row.category)),[logMessage(row)]]))+'</article>'
+    table(['time','category','message','source','actions'],items.slice(offset,offset+limit).map(row=>[
+      stamp(row.time),esc(t(row.category)),[logMessage(row)],[logSource(row)],logRule(row)]))+'</article>'
 }
 
 function clientDialog(ip) {
@@ -841,6 +852,11 @@ async function click(action,id,el){
     case 'refresh':return refresh()
     case 'start':case 'stop':case 'mark':return mutate('observe',{action,device:state.stats.observe.device||''})
     case 'undoObserve':if(confirmAction('undo'))return mutate('observe',{action:'undo'});return
+    case 'logWhite':case 'logBlack':{
+      const kind=action==='logWhite'?'white':'black'
+      if(route!=='logs'||!id||!confirmAction(kind,id))return
+      return mutate('rule',{kind,action:'add',domains:[id],enabled:true,subdomains:false})
+    }
     case 'newBlack':case 'newWhite':return ruleDialog(action==='newBlack'?'black':'white','',id)
     case 'prev':case 'next':
       offset=Math.max(0,offset+(action==='next'?limit:-limit))

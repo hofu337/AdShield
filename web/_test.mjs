@@ -89,16 +89,16 @@ test('Whitelisted domains, model metadata, log output and account labels cannot 
   run(`
     tr=locales.en;lang='en';route='logs'
     const xss='\x22><img src=x onerror=alert(1)>'
-    const rows=Array.from({length:60},(_,i)=>({time:i+1,category:'block',message:'127.0.0.1 '+xss+i}))
+    const rows=Array.from({length:60},(_,i)=>({time:i+1,category:'block',domain:xss+i,source:xss,alias:xss,message:'127.0.0.1 '+xss+i}))
     const result=logs({items:rows})
-    assert.equal((result.match(/data-action="newWhite"/g)||[]).length,50)
+    assert.equal((result.match(/data-action="logWhite"/g)||[]).length,50)
     assert.ok(!result.includes('<img src=x'))
     assert.ok(!field('name','name',xss).includes('<img src=x'))
     assert.ok(!multi('names','domains','</textarea>'+xss).includes('<img src=x'))
     assert.ok(!pill(xss).includes('<img src=x'))
     assert.ok(!select('model','model',[[xss,xss]]).includes('<img src=x'))
     offset=50
-    assert.equal((logs({items:rows}).match(/data-action="newWhite"/g)||[]).length,10)
+    assert.equal((logs({items:rows}).match(/data-action="logWhite"/g)||[]).length,10)
     offset=0
   `)
 })
@@ -211,6 +211,28 @@ test('Device exceptions require both lists, pause presets use the selected clien
       }
       await click('resume','all')
       assert.deepEqual(writes.at(-1).v,{seconds:0,device:''})
+    }finally{mutate=before;window.confirm=previous}
+  })()`)
+})
+test('DNS attribution separates CNAME from the domain used for confirmed exact rules',async()=>{
+  await run(`(async()=>{
+    route='logs'
+    const row={domain:'news.example.org',source:'Test list',category:'block',alias:'ads.example.org',message:'client news.example.org'}
+    const html=logs({items:[row]})
+    for(const part of ['CNAME · ads.example.org','Test list','logWhite','logBlack'])assert.ok(html.includes(part))
+    assert.ok(!html.includes('data-id="ads.example.org"'))
+    assert.equal(logRule({message:'client news.example.org',category:'block'}),'')
+    const before=mutate,previous=window.confirm,writes=[]
+    try{
+      mutate=(op,v)=>writes.push({op,v})
+      window.confirm=()=>false
+      await click('logWhite',row.domain)
+      assert.equal(writes.length,0)
+      window.confirm=()=>true
+      for(const kind of ['white','black']){
+        await click(kind==='white'?'logWhite':'logBlack',row.domain)
+        assert.deepEqual(writes.at(-1),{op:'rule',v:{kind,action:'add',domains:[row.domain],enabled:true,subdomains:false}})
+      }
     }finally{mutate=before;window.confirm=previous}
   })()`)
 })
