@@ -196,5 +196,7 @@
   "dnsHint": "Tệp cấu hình địa chỉ lắng nghe và DNS",
   "audit": "Kiểm toán",
   "reload": "Nạp lại quy tắc cục bộ",
-  "diagnostics": "Xuất chẩn đoán ẩn danh"
+  "diagnostics": "Xuất chẩn đoán ẩn danh",
+  "minutes": "phút",
+  "bypassHint": "Mỗi dòng một địa chỉ. dnsmasq có thể ẩn thiết bị. Chỉ áp dụng ngoại lệ cho địa chỉ IP hoặc MAC đáng tin cậy và có thể nhận diện."
 }

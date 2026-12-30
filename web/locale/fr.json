@@ -196,5 +196,7 @@
   "dnsHint": "Fichier de configuration des adresses et du DNS en amont",
   "audit": "Audit",
   "reload": "Recharger les règles locales",
-  "diagnostics": "Diagnostic anonymisé"
+  "diagnostics": "Diagnostic anonymisé",
+  "minutes": "min",
+  "bypassHint": "Une adresse par ligne. dnsmasq peut masquer le client. Seules les adresses IP ou MAC visibles et fiables sont prises en compte."
 }

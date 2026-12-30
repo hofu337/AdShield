@@ -196,5 +196,7 @@
   "dnsHint": "監聽與上游設定檔",
   "audit": "操作稽核",
   "reload": "重新載入本機規則",
-  "diagnostics": "匯出去識別化診斷包"
+  "diagnostics": "匯出去識別化診斷包",
+  "minutes": "分鐘",
+  "bypassHint": "每行填寫一個私有 IP 或 MAC 位址，合計最多 512 項。經 dnsmasq 轉送時通常只能看到轉送器。只有能可靠辨識原裝置的位址時才會略過過濾。"
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestHeaderAndAudit(t *testing.T) {
@@ -65,6 +66,25 @@ func TestConsoleReloadAndDiagnostics(t *testing.T) {
 	for _, secret := range []string{csrf, id, "192.168.2.55", "secret.test", "secret-auth-key", a.actual.Web, a.actual.DNS, "public.test"} {
 		if bytes.Contains(enc(report), []byte(secret)) {
 			t.Fatal("private data leaked")
+		}
+	}
+}
+func TestConsolePausePresets(t *testing.T) {
+	a := fixture(t)
+	cookie, csrf := direct(t, a)
+	for _, m := range []int{5, 30, 60, 0} {
+		start := time.Now().Unix()
+		expect(t, post(a, "pause", object{"seconds": m * 60}, cookie, csrf), 200)
+		p := expect(t, post(a, "stats", object{}, cookie, csrf), 200)["pauses"].(object)
+		if m == 0 {
+			if len(p) != 0 {
+				t.Fatal("pause did not clear")
+			}
+			continue
+		}
+		duration := int64(p["all"].(float64)) - start
+		if duration < int64(m*60) || duration > int64(m*60)+1 {
+			t.Fatal("wrong pause duration")
 		}
 	}
 }

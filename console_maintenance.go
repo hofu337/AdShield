@@ -36,7 +36,7 @@ func (a *app) diagnosticsBundle() object {
 	a.mu.Unlock()
 	c := a.e.DNSStats()
 	failures := map[string]uint64{}
-	for _, code := range []string{"TIMEOUT", "REFUSED", "SERVFAIL", "NO_UPSTREAM", "NETWORK", "OVERLOAD", "INVALID_REPLY"} {
+	for _, code := range []string{"TIMEOUT", "REFUSED", "SERVFAIL", "NO_UPSTREAM", "BUSY", "TRANSPORT", "INVALID_REPLY", "UPSTREAM_ERROR", "WRITE_FAILED"} {
 		if n := c.DNSErrors[code]; n != 0 {
 			failures[code] = n
 		}

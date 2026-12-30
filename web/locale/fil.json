@@ -196,5 +196,7 @@
   "dnsHint": "File ng configuration ng mga address at DNS",
   "audit": "Audit",
   "reload": "I-reload ang lokal na mga panuntunan",
-  "diagnostics": "I-export ang pribadong ulat na walang pagkakakilanlan"
+  "diagnostics": "I-export ang pribadong ulat na walang pagkakakilanlan",
+  "minutes": "min",
+  "bypassHint": "Isang address bawat linya. Maaaring itago ng dnsmasq ang device. Kailangang nakikita at pinagkakatiwalaan ang IP o MAC."
 }

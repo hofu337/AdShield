@@ -196,5 +196,7 @@
   "dnsHint": "监听与上游配置文件",
   "audit": "操作审计",
   "reload": "重载本地规则",
-  "diagnostics": "导出脱敏诊断包"
+  "diagnostics": "导出脱敏诊断包",
+  "minutes": "分钟",
+  "bypassHint": "每行填写一个私网 IP 或 MAC 地址，合计最多 512 项。经 dnsmasq 转发时，通常只能看到转发器。只有能可靠识别原设备的地址时才会跳过过滤。"
 }
