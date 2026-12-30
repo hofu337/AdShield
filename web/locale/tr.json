@@ -193,5 +193,8 @@
   "updateHint": "Onaydan sonra SHA-256 doğrulanır, program ve ayarlar yedeklenir, güncelleme yüklenir ve hizmet yeniden başlar. Denetim başarısız olursa önceki sürüme dönülür.",
   "requirePassword": "Parolayla giriş",
   "directHint": "Parola yoksa konsola erişen herkes hizmeti yönetebilir.",
-  "dnsHint": "Dinleme ve üst DNS ayar dosyası"
+  "dnsHint": "Dinleme ve üst DNS ayar dosyası",
+  "audit": "Denetim",
+  "reload": "Yerel kuralları yenile",
+  "diagnostics": "Anonim tanılama"
 }

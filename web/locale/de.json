@@ -193,5 +193,8 @@
   "updateHint": "Nach Bestätigung werden SHA-256 geprüft, Programm und Einstellungen gesichert und AdShield aktualisiert und neu gestartet. Bei Fehlern wird die vorige Version wiederhergestellt.",
   "requirePassword": "Passwort erforderlich",
   "directHint": "Ohne Passwort kann jeder mit Zugriff auf die Konsole den Dienst verwalten.",
-  "dnsHint": "Konfiguration von Listenern und Upstream"
+  "dnsHint": "Konfiguration von Listenern und Upstream",
+  "audit": "Prüfprotokoll",
+  "reload": "Lokale Regeln neu laden",
+  "diagnostics": "Anonymisierte Diagnose"
 }

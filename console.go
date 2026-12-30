@@ -247,6 +247,20 @@ func (a *app) handler() http.Handler {
 			fail(w, 400, "invalid")
 			return
 		}
+		auditOp := op
+		if mutation(op) {
+			audit := &auditResponse{ResponseWriter: w}
+			w = audit
+			defer func() {
+				if auditOp != "" {
+					a.audit(auditOp, ip, audit.code)
+				}
+			}()
+			if values := r.Header.Values("X-Requested-With"); len(values) != 1 || values[0] != "XMLHttpRequest" {
+				fail(w, http.StatusForbidden, "forbidden")
+				return
+			}
+		}
 		var limit int64 = 4096
 		if op == "restore" || op == "rule" {
 			if !a.authenticate(w, r, ip, op, nil) {
@@ -265,6 +279,7 @@ func (a *app) handler() http.Handler {
 		if limit == 4096 && !a.authenticate(w, r, ip, op, b) {
 			return
 		}
+		auditOp = auditOperation(op, b)
 		result, err := a.action(op, b)
 		if err != nil {
 			switch err.Error() {
@@ -311,6 +326,20 @@ func (a *app) action(op string, b []byte) (any, error) {
 		return a.modelAction(b)
 	case "software":
 		return a.softwareAction(b)
+	case "diagnostics":
+		return a.diagnosticsBundle(), nil
+	case "reload":
+		var req struct{ Confirm bool }
+		if json.Unmarshal(b, &req) != nil || !req.Confirm {
+			return nil, bad
+		}
+		if err := a.reloadLocal(); err != nil {
+			if errors.Is(err, conflict) {
+				return nil, conflict
+			}
+			return nil, bad
+		}
+		return nil, nil
 	case "diagnose":
 		return a.diagnose(b)
 	case "restart":

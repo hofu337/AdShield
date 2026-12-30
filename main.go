@@ -179,19 +179,8 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 			switch v {
 			case syscall.SIGHUP:
 				a.e.Log("audit", "signal reload_rules")
-				next, err := loadSettings(dir)
-				if err == nil && (next.Web != s.Web || next.DNS != s.DNS) {
-					err = errors.New("监听地址变化需要重启 AdShield")
-				}
-				if err == nil {
-					err = loadRules(a.e, dir, next)
-				}
-				if err != nil {
+				if err := a.reloadLocal(); err != nil {
 					log.Printf("重载失败，保留原配置和名单。%v", err)
-				} else {
-					a.mu.Lock()
-					a.cfg.Settings.Upstream = next.Upstream
-					a.mu.Unlock()
 				}
 			case syscall.SIGUSR2:
 				queued := a.e.RefreshFeeds()

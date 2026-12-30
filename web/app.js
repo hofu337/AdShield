@@ -177,7 +177,7 @@ async function api(op, args={}){
     const deadline=controller&&setTimeout(()=>controller.abort(),read?12000:65000)
     try{
       res=await fetch('/api/'+op,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
-        headers:{'Content-Type':'application/json',...(current?{'X-CSRF':current.csrf}:{})},
+        headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest',...(current?{'X-CSRF':current.csrf}:{})},
         body,signal:controller?.signal})
       if(res.status===401&&current&&current===auth)login()
       if(!res.headers.get('content-type')?.toLowerCase().startsWith('application/json'))throw Error('badResponse')
@@ -531,7 +531,7 @@ function network({sys}){
     ${(probes.issues||[]).map(k=>'<p class="notice danger">'+esc(t(k))+'</p>').join('')}</article>`:''}</form>
     ${health(sys)}</div>`
 }
-const categories=['system','dns','block','observe','black','white','subscription','ai','network','error','config','auth']
+const categories=['system','dns','block','observe','black','white','subscription','ai','network','error','config','auth','audit']
 // Localized summaries for structured daemon events. Preserve raw log text in exports.
 function logMessage(row){
   const raw=row.message
@@ -620,7 +620,7 @@ function settings({sys:s,stats,clients}){
       ${box('software',softwarePanel())}
       ${box('login',access)}
       ${box('system',system)}
-      ${box('maintenance',`<div class="stack"><div class="actions">${btn('backup')}${fileBtn('restore','restore','.json,application/json')}${btn('rollback')}${s.service?btn('restart','restart','danger'):''}</div><small>${t('backupHint')}</small></div>`)}
+      ${box('maintenance',`<div class="stack"><div class="actions">${btn('reload')}${btn('diagnostics')}${btn('backup')}${fileBtn('restore','restore','.json,application/json')}${btn('rollback')}${s.service?btn('restart','restart','danger'):''}</div><small>${t('backupHint')}</small></div>`)}
       ${box('wallpaper',wallForm)}
     </div></div>`
 }
@@ -851,6 +851,10 @@ async function click(action,id,el){
     case 'delete':case 'toggle':case 'update':case 'test':return itemAction(action,id)
     case 'newModel':return modelDialog(id)
     case 'clear':if(confirmAction('clear'))return mutate('clearLogs');return
+    case 'reload':
+      if(confirmAction('reload','adshield.conf · allow.txt · block.txt'))return mutate('reload',{confirm:true})
+      return
+    case 'diagnostics':return download('diagnostics.json',JSON.stringify(await api('diagnostics'),null,2))
     case 'backup':return download('backup.json',JSON.stringify(await api('backup')))
     case 'rollback':if(confirmAction('rollback',t('networkConfirm')))return mutate('rollback',{confirm:true});return
     case 'resume':return mutate('pause',{device:id==='all'?'':id,seconds:0})
