@@ -31,7 +31,7 @@ func (e *Engine) startAt(endpoints ...string) error {
 	e.tx.Lock()
 	defer e.tx.Unlock()
 	p := e.live.Load()
-	if len(endpoints) == 0 || e.core && p.local == nil || len(e.servers) != 0 || e.ctx.Err() != nil {
+	if e.draining.Load() || len(endpoints) == 0 || e.core && p.local == nil || len(e.servers) != 0 || e.ctx.Err() != nil {
 		return invalid
 	}
 	e.required.Store(int32(len(endpoints) * 2))
@@ -138,7 +138,7 @@ func (e *Engine) serveAt(listen string) error {
 				e.Log("error", "DNS "+strings.ToUpper(srv.Net)+" 监听意外中止")
 			}
 			started <- err
-			if activated.Load() && e.ctx.Err() == nil {
+			if activated.Load() && !e.draining.Load() && e.ctx.Err() == nil {
 				select {
 				case e.listenerLost <- struct{}{}:
 				default:

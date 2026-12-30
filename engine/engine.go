@@ -28,6 +28,7 @@ import (
 var invalid = errors.New("invalid")
 
 type Engine struct {
+	draining     atomic.Bool
 	routes       routes
 	trustRelay   atomic.Bool
 	dir          string
@@ -184,6 +185,8 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 		e.cancel()
 		return nil, err
 	}
+	e.wg.Add(1)
+	go e.govern()
 	if !core {
 		e.wg.Add(3)
 		go e.maintain()
@@ -233,11 +236,12 @@ func (e *Engine) Running() bool {
 func (e *Engine) Close() {
 	e.stop.Do(func() {
 		e.tx.Lock()
-		e.cancel()
+		e.draining.Store(true)
 		e.tx.Unlock()
 		for _, s := range e.servers {
 			_ = s.Shutdown()
 		}
+		e.cancel()
 		e.wg.Wait()
 		e.cache.Close()
 		e.routes.Lock()
