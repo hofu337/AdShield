@@ -28,6 +28,7 @@ import (
 var invalid = errors.New("invalid")
 
 type Engine struct {
+	journal      *journal
 	draining     atomic.Bool
 	routes       routes
 	trustRelay   atomic.Bool
@@ -188,6 +189,7 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	e.wg.Add(1)
 	go e.govern()
 	if !core {
+		e.journal = newJournal(dir)
 		e.wg.Add(3)
 		go e.maintain()
 		go e.refresh()
@@ -251,6 +253,14 @@ func (e *Engine) Close() {
 		e.routes.Unlock()
 		e.flushLearned()
 		e.saveStats()
+		e.mu.Lock()
+		j := e.journal
+		e.journal = nil
+		e.mu.Unlock()
+		if j != nil {
+			close(j.pending)
+			<-j.done
+		}
 	})
 }
 func (e *Engine) Backup() json.RawMessage { b, _ := json.Marshal(e.live.Load()); return b }

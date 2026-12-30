@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"log"
 	"maps"
 	"net/netip"
 	"os"
@@ -165,6 +166,17 @@ func (e *Engine) logLocked(category, msg string) {
 func (e *Engine) appendLocked(row entry) {
 	if len(row.Message) > 512 {
 		row.Message = row.Message[:512]
+	}
+	// Keep per-query browsing history in the volatile ring. Persist only
+	// operational and audit events, never DNS payloads.
+	if j := e.journal; j != nil && (row.Category == "audit" || row.Category == "system" || row.Category == "network" || row.Category == "error" && !strings.HasPrefix(row.Message, "dns ")) {
+		select {
+		case j.pending <- row:
+		default:
+			if row.Category == "audit" {
+				log.Print("audit ", row.Message)
+			}
+		}
 	}
 	if len(e.log) < e.limit {
 		e.log = append(e.log, row)
