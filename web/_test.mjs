@@ -69,6 +69,7 @@ test('API requests use explicit POST with current anti-CSRF token',async()=>{
     assert.equal(url,'/api/stats')
     assert.equal(args.method,'POST')
     assert.equal(args.headers['X-CSRF'],'test')
+    assert.equal(args.headers['X-Requested-With'],'XMLHttpRequest')
     assert.equal(args.credentials,'same-origin')
     return Response.json({})
   }
@@ -173,7 +174,8 @@ test('Dashboard distinguishes local probes, stale history and recent client quer
   `)
 })
 test('Independent console offers confirmed upgrades and no network takeover',()=>{
-  run('lang="zh-Hans";tr=locales[lang];auth={username:"root",passwordEnabled:false};softwareInfo={current:"0.3.0",latest:"0.3.1",auto:true,available:true};header()')
+  context.version=read('../main.go').match(/const version = "([0-9.]+)"/)[1]
+  run('lang="zh-Hans";tr=locales[lang];auth={username:"root",passwordEnabled:false};softwareInfo={current:version,latest:version.replace(/[0-9]+$/,p=>Number(p)+1),auto:true,available:true};header()')
   const tools=elements['#tools'].innerHTML
   assert.ok(tools.indexOf('data-action="software"')>=0)
   assert.ok(tools.indexOf('data-action="software"')<tools.indexOf('data-action="language"'))

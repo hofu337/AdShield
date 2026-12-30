@@ -193,5 +193,6 @@
   "updateHint": "Na bevestiging controleert AdShield SHA-256, maakt een reservekopie, installeert de update en start opnieuw. Een mislukte controle herstelt de vorige versie.",
   "requirePassword": "Wachtwoord vereisen",
   "directHint": "Zonder wachtwoord kan iedereen met toegang tot de console de dienst beheren.",
-  "dnsHint": "Configuratie van luisteradressen en upstream"
+  "dnsHint": "Configuratie van luisteradressen en upstream",
+  "audit": "Audit"
 }

@@ -193,5 +193,6 @@
   "updateHint": "Sau khi xác nhận, hệ thống kiểm tra SHA-256, sao lưu rồi cài đặt và khởi động lại. Nếu kiểm tra thất bại, phiên bản cũ sẽ được khôi phục.",
   "requirePassword": "Yêu cầu mật khẩu",
   "directHint": "Khi không dùng mật khẩu, bất kỳ ai truy cập bảng điều khiển cũng có thể quản lý dịch vụ.",
-  "dnsHint": "Tệp cấu hình địa chỉ lắng nghe và DNS"
+  "dnsHint": "Tệp cấu hình địa chỉ lắng nghe và DNS",
+  "audit": "Kiểm toán"
 }

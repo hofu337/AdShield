@@ -193,5 +193,6 @@
   "updateHint": "La confirmation lance la vérification SHA-256, la sauvegarde, la mise à jour et le redémarrage. En cas d’échec, la version précédente est restaurée.",
   "requirePassword": "Exiger un mot de passe",
   "directHint": "Sans mot de passe, toute personne ayant accès à cette console peut gérer le service.",
-  "dnsHint": "Fichier de configuration des adresses et du DNS en amont"
+  "dnsHint": "Fichier de configuration des adresses et du DNS en amont",
+  "audit": "Audit"
 }

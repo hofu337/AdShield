@@ -193,5 +193,6 @@
   "updateHint": "Alla conferma si verifica SHA-256 e si salvano programma e impostazioni prima di installare e riavviare. Se il controllo non riesce si ripristina la versione precedente.",
   "requirePassword": "Richiedi password",
   "directHint": "Senza password chiunque possa accedere alla console può gestire il servizio.",
-  "dnsHint": "File di configurazione degli indirizzi e DNS"
+  "dnsHint": "File di configurazione degli indirizzi e DNS",
+  "audit": "Audit"
 }

@@ -177,7 +177,7 @@ async function api(op, args={}){
     const deadline=controller&&setTimeout(()=>controller.abort(),read?12000:65000)
     try{
       res=await fetch('/api/'+op,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
-        headers:{'Content-Type':'application/json',...(current?{'X-CSRF':current.csrf}:{})},
+        headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest',...(current?{'X-CSRF':current.csrf}:{})},
         body,signal:controller?.signal})
       if(res.status===401&&current&&current===auth)login()
       if(!res.headers.get('content-type')?.toLowerCase().startsWith('application/json'))throw Error('badResponse')
@@ -531,7 +531,7 @@ function network({sys}){
     ${(probes.issues||[]).map(k=>'<p class="notice danger">'+esc(t(k))+'</p>').join('')}</article>`:''}</form>
     ${health(sys)}</div>`
 }
-const categories=['system','dns','block','observe','black','white','subscription','ai','network','error','config','auth']
+const categories=['system','dns','block','observe','black','white','subscription','ai','network','error','config','auth','audit']
 // Localized summaries for structured daemon events. Preserve raw log text in exports.
 function logMessage(row){
   const raw=row.message

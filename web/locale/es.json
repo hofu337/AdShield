@@ -193,5 +193,6 @@
   "updateHint": "Al confirmar se verifica SHA-256, se guarda una copia, se instala y se reinicia. Si falla la comprobación se restaura la versión anterior.",
   "requirePassword": "Exigir contraseña",
   "directHint": "Sin contraseña, cualquiera con acceso a la consola podrá administrar el servicio.",
-  "dnsHint": "Configuración de escucha y DNS"
+  "dnsHint": "Configuración de escucha y DNS",
+  "audit": "Auditoría"
 }

@@ -193,5 +193,6 @@
   "updateHint": "確認後將驗證 SHA-256、備份程式和設定，再安裝並重新啟動 AdShield。健康檢查失敗時自動還原。",
   "requirePassword": "密碼登入",
   "directHint": "免密直連允許任何能開啟控制台的人管理服務。僅在受信任的環境使用。",
-  "dnsHint": "監聽與上游設定檔"
+  "dnsHint": "監聽與上游設定檔",
+  "audit": "操作稽核"
 }

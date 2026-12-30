@@ -247,6 +247,20 @@ func (a *app) handler() http.Handler {
 			fail(w, 400, "invalid")
 			return
 		}
+		auditOp := op
+		if mutation(op) {
+			audit := &auditResponse{ResponseWriter: w}
+			w = audit
+			defer func() {
+				if auditOp != "" {
+					a.audit(auditOp, ip, audit.code)
+				}
+			}()
+			if values := r.Header.Values("X-Requested-With"); len(values) != 1 || values[0] != "XMLHttpRequest" {
+				fail(w, http.StatusForbidden, "forbidden")
+				return
+			}
+		}
 		var limit int64 = 4096
 		if op == "restore" || op == "rule" {
 			if !a.authenticate(w, r, ip, op, nil) {
@@ -265,6 +279,7 @@ func (a *app) handler() http.Handler {
 		if limit == 4096 && !a.authenticate(w, r, ip, op, b) {
 			return
 		}
+		auditOp = auditOperation(op, b)
 		result, err := a.action(op, b)
 		if err != nil {
 			switch err.Error() {

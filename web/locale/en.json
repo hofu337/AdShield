@@ -193,5 +193,6 @@
   "updateHint": "Confirm to verify SHA-256, back up the program and settings, install and restart AdShield. A failed health check restores the previous version.",
   "requirePassword": "Require password",
   "directHint": "Anyone who can reach this console can manage the service without a password. Use only in a trusted environment.",
-  "dnsHint": "Listener and upstream configuration file"
+  "dnsHint": "Listener and upstream configuration file",
+  "audit": "Audit"
 }

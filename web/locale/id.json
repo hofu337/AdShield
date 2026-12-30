@@ -193,5 +193,6 @@
   "updateHint": "Setelah konfirmasi, SHA-256 diverifikasi, program dicadangkan, pembaruan diinstal lalu layanan dimulai ulang. Versi lama dipulihkan jika pemeriksaan gagal.",
   "requirePassword": "Wajibkan kata sandi",
   "directHint": "Tanpa kata sandi, siapa pun yang mengakses konsol dapat mengelola layanan.",
-  "dnsHint": "Berkas pendengar dan server hulu"
+  "dnsHint": "Berkas pendengar dan server hulu",
+  "audit": "Audit"
 }

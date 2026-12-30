@@ -193,5 +193,6 @@
   "updateHint": "Ao confirmar, o sistema verifica SHA-256, salva uma cópia, instala e reinicia. Se a verificação de integridade falhar, a versão anterior será restaurada.",
   "requirePassword": "Exigir senha",
   "directHint": "Sem senha, qualquer pessoa com acesso ao console poderá administrar o serviço.",
-  "dnsHint": "Configuração de escuta e DNS"
+  "dnsHint": "Configuração de escuta e DNS",
+  "audit": "Auditoria"
 }
