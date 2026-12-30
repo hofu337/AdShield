@@ -198,5 +198,6 @@
   "reload": "Reload local rules",
   "diagnostics": "Export redacted diagnostics",
   "minutes": "min",
-  "bypassHint": "One address per line. dnsmasq may hide the original device. Only visible, trusted IP or MAC addresses can match."
+  "bypassHint": "One address per line. dnsmasq may hide the original device. Only visible, trusted IP or MAC addresses can match.",
+  "dedupRate": "Duplicate rate"
 }

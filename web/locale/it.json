@@ -198,5 +198,6 @@
   "reload": "Ricarica regole locali",
   "diagnostics": "Diagnostica anonima",
   "minutes": "min",
-  "bypassHint": "Un indirizzo per riga. dnsmasq può nascondere il dispositivo. Servono indirizzi IP o MAC visibili e affidabili."
+  "bypassHint": "Un indirizzo per riga. dnsmasq può nascondere il dispositivo. Servono indirizzi IP o MAC visibili e affidabili.",
+  "dedupRate": "Duplicati"
 }

@@ -468,15 +468,22 @@ function ruleDialog(kind,idx='',value=''){
   modal(kind,form('rule',`<input type="hidden" name="kind" value="${kind}"><input type="hidden" name="idx" value="${idx}">
     ${input}${check('subdomains','subdomains',r?.subdomains)}${expiry}`))
 }
+function feedSummary(s){
+  const title='<strong>'+esc(s.name)+'</strong>'+(s.tier?' · '+esc(s.tier):'')+'<br><small>'+esc(s.url)+'</small>'
+  if(!s.sha256)return title
+  const rate=new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:2}).format(s.dedupRate||0)
+  return title+'<br><small>'+esc(t('dedupRate'))+' '+esc(rate)+' ('+n(s.duplicates)+'/'+n(s.validRules)+')</small>'+
+    '<details><summary>SHA-256</summary><code dir="ltr">'+esc(s.sha256)+'</code></details>'
+}
 function subscriptions({items}){
   return page(btn('add','add','primary','','add'))+'<article>'+table(['name','status','count','updated','actions'],items.map((s,i)=>[
-    ['<strong>'+esc(s.name)+'</strong><br><small>'+esc(s.url)+'</small>'],pill(s.enabled?s.status:'disabled'),n(s.count),stamp(s.updated),
-    actions(s,i,s.enabled?btn('update','update','',i):'')]))+'</article>'
+    [feedSummary(s)],pill(s.enabled?s.status:'disabled'),n(s.count),stamp(s.updated),
+    actions(s,i,(s.enabled?btn('update','update','',i):'')+(s.canRollback?btn('rollbackFeed','rollback','',i):''))]))+'</article>'
 }
 function subDialog(idx=''){
   const s=state.items[idx]
   modal('subscriptions',form('subscription',`<input type="hidden" name="idx" value="${idx}">`+
-    field('name','name',s?.name,'text','required')+field('url','URL',s?.url,'url','required dir="ltr" placeholder="https://"')+check('enabled','enable',s?.enabled??true)))
+    field('name','name',s?.name,'text','required')+field('url','URL',s?.url,'url','required dir="ltr" placeholder="https://"')+check('enabled','enable',s?.enabled??false)))
 }
 const groups=['cn','global','opencode']
 function ai({items}){
@@ -879,6 +886,11 @@ async function click(action,id,el){
       return
     case 'diagnostics':return download('diagnostics.json',JSON.stringify(await api('diagnostics'),null,2))
     case 'backup':return download('backup.json',JSON.stringify(await api('backup')))
+    case 'rollbackFeed':{
+      const feed=state.items?.[id]
+      if(route!=='subscriptions'||!feed?.canRollback||!confirmAction('rollback',feed.name))return
+      return mutate('subscription',{action:'rollback',id:feed.id,confirm:true})
+    }
     case 'rollback':if(confirmAction('rollback',t('networkConfirm')))return mutate('rollback',{confirm:true});return
     case 'quickPause':{
       const minutes=Number(id)

@@ -198,5 +198,6 @@
   "reload": "Muat ulang aturan lokal",
   "diagnostics": "Diagnostik anonim",
   "minutes": "menit",
-  "bypassHint": "Satu alamat per baris. dnsmasq dapat menyembunyikan perangkat. Hanya IP atau MAC tepercaya yang terlihat dapat dikecualikan."
+  "bypassHint": "Satu alamat per baris. dnsmasq dapat menyembunyikan perangkat. Hanya IP atau MAC tepercaya yang terlihat dapat dikecualikan.",
+  "dedupRate": "Rasio duplikat"
 }

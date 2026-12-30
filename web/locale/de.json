@@ -198,5 +198,6 @@
   "reload": "Lokale Regeln neu laden",
   "diagnostics": "Anonymisierte Diagnose",
   "minutes": "Min.",
-  "bypassHint": "Eine Adresse pro Zeile. Hinter dnsmasq sind Geräte eventuell verborgen. Ausnahmen greifen nur für sichtbare, vertrauenswürdige IP- oder MAC-Adressen."
+  "bypassHint": "Eine Adresse pro Zeile. Hinter dnsmasq sind Geräte eventuell verborgen. Ausnahmen greifen nur für sichtbare, vertrauenswürdige IP- oder MAC-Adressen.",
+  "dedupRate": "Duplikatanteil"
 }

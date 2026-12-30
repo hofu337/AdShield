@@ -198,5 +198,6 @@
   "reload": "Recarregar regras locais",
   "diagnostics": "Diagnóstico anonimizado",
   "minutes": "min",
-  "bypassHint": "Um endereço por linha. O dnsmasq pode ocultar o dispositivo. Apenas endereços IP ou MAC visíveis e confiáveis são aceitos."
+  "bypassHint": "Um endereço por linha. O dnsmasq pode ocultar o dispositivo. Apenas endereços IP ou MAC visíveis e confiáveis são aceitos.",
+  "dedupRate": "Taxa de duplicatas"
 }

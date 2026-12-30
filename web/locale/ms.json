@@ -198,5 +198,6 @@
   "reload": "Muat semula peraturan setempat",
   "diagnostics": "Diagnostik tanpa identiti",
   "minutes": "min",
-  "bypassHint": "Satu alamat setiap baris. dnsmasq mungkin menyembunyikan peranti. Hanya IP atau MAC yang kelihatan dan dipercayai boleh dipadankan."
+  "bypassHint": "Satu alamat setiap baris. dnsmasq mungkin menyembunyikan peranti. Hanya IP atau MAC yang kelihatan dan dipercayai boleh dipadankan.",
+  "dedupRate": "Kadar pendua"
 }

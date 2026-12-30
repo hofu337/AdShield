@@ -198,5 +198,6 @@
   "reload": "Lokale regels herladen",
   "diagnostics": "Geanonimiseerde diagnose",
   "minutes": "min",
-  "bypassHint": "Eén adres per regel. dnsmasq kan het apparaat verbergen. Alleen zichtbare, vertrouwde IP- of MAC-adressen komen in aanmerking."
+  "bypassHint": "Eén adres per regel. dnsmasq kan het apparaat verbergen. Alleen zichtbare, vertrouwde IP- of MAC-adressen komen in aanmerking.",
+  "dedupRate": "Percentage duplicaten"
 }

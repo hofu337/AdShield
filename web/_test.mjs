@@ -236,3 +236,24 @@ test('DNS attribution separates CNAME from the domain used for confirmed exact r
     }finally{mutate=before;window.confirm=previous}
   })()`)
 })
+test('Snapshot metrics and explicit per-feed rollback',async()=>{
+  await run(`(async()=>{
+    route='subscriptions';lang='en';tr=locales.en
+    const s={name:'HaGeZi',enabled:true,id:'hagezi',tier:'Lite',sha256:'d'.repeat(64),dedupRate:.25,duplicates:2,validRules:8}
+    state={items:[s]}
+    assert.ok(!subscriptions(state).includes('rollbackFeed'))
+    s.canRollback=true
+    const html=subscriptions(state)
+    for(const term of ['25%','Lite',s.sha256,'rollbackFeed'])assert.ok(html.includes(term))
+    const save=mutate,confirm=window.confirm,calls=[]
+    try{
+      mutate=(op,v)=>calls.push({op,v})
+      window.confirm=()=>false
+      await click('rollbackFeed','0')
+      assert.equal(calls.length,0)
+      window.confirm=()=>true
+      await click('rollbackFeed','0')
+      assert.deepEqual(calls,[{op:'subscription',v:{action:'rollback',id:'hagezi',confirm:true}}])
+    }finally{mutate=save;window.confirm=confirm}
+  })()`)
+})
