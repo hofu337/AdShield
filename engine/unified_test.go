@@ -222,3 +222,13 @@ func TestLabelScope(t *testing.T) {
 		}
 	}
 }
+
+func TestSensitiveMirrorDoesNotCancelProtection(t *testing.T) {
+	e := fresh(t)
+	p := newPolicy()
+	p.Feeds = []feed{cachedSource(t, e, "one", "video.market.xiaomi.com"), cachedSource(t, e, "two", "||video.market.xiaomi.com^\n||ads.example.net^")}
+	p.reindex()
+	if p.decide("video.market.xiaomi.com", 1).block || !p.decide("cdn.ads.example.net", 1).block {
+		t.Fatal("mixed-source protection did not preserve explicit subtree scope")
+	}
+}

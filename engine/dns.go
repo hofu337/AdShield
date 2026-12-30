@@ -647,9 +647,9 @@ func (p *policy) decide(n string, now int64) decision {
 
 	evidence, source, inherited := p.membership(n)
 	if evidence != 0 {
-		// Preserve the compatibility guard on legacy plain host lists.
-		// An explicit subtree is effective even for labels like "cdn".
-		if sensitive(n) && evidence&p.scopedFeeds == 0 {
+		// Protect an exact sensitive hostname even when mirrored in another
+		// format. A descendant of an explicit advertising subtree still matches.
+		if sensitive(n) && !inherited {
 			return decision{}
 		}
 		trusted := !inherited && !sensitive(n) && p.trustedEvidence(n, evidence)
