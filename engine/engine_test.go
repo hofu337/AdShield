@@ -522,3 +522,147 @@ func TestClientEvidence(t *testing.T) {
 	e.account(now, "fd00::2", "ads.example.org", true, decision{block: true}, "")
 	check(now.Unix(), now.Unix(), now.Unix())
 }
+
+func TestScopedExceptionsAndMirrorIsolation(t *testing.T) {
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{
+		cachedSource(t, e, "main", "||Ads.Example.org^\n0.0.0.0 fixed.example.com\n||ads.example.org^"),
+		cachedSource(t, e, "exceptions", "@@||ok.ads.example.org^\n@@||choice.example.net^"),
+	}
+	if err := e.commit(p); err != nil {
+		t.Fatal(err)
+	}
+	send(t, e, "rule", `{"kind":"black","action":"add","domains":["ok.ads.example.org","choice.example.net"]}`)
+	send(t, e, "rule", `{"kind":"white","action":"add","domains":["global.ads.example.org"],"subdomains":true}`)
+	check := func() {
+		t.Helper()
+		p = e.live.Load()
+		for name, want := range map[string]bool{
+			"ads.example.org": true, "one.ads.example.org": true,
+			"notads.example.org": false, "ads.example.org.invalid": false, "ok.ads.example.org": false,
+			"child.ok.ads.example.org": false, "a.global.ads.example.org": false, "fixed.example.com": true,
+			"child.fixed.example.com": false, "choice.example.net": false,
+		} {
+			if d := p.decide(name, 1); d.block != want {
+				t.Fatalf("%s: %+v", name, d)
+			}
+		}
+		if p.clientDecision("choice.example.net", 1, clientRules{Deny: []string{"choice.example.net"}}).block {
+			t.Fatal("device deny beat @@")
+		}
+		if p.Feeds[0].Duplicates != 1 || p.Feeds[0].ValidRules != 3 || p.Feeds[0].DedupRate != 1.0/3.0 {
+			t.Fatal("wrong dedup metrics")
+		}
+	}
+	check()
+	if err := e.Restore(e.Backup()); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	send(t, e, "subscription", `{"id":"exceptions","name":"exceptions","url":"https://exceptions.example.org/list","action":"save","enabled":false}`)
+	if !e.live.Load().decide("ok.ads.example.org", 1).block || p.decide("ok.ads.example.org", 1).block {
+		t.Fatal("exceptions leaked between generations")
+	}
+}
+
+func TestRuleNormalizedGeneration(t *testing.T) {
+	in := "||Ads.Example.org^\n0.0.0.0 a.test # comment\n@@||OK.Ads.Example.org^\ninvalid\n127.0.0.1 A.test.\n||ads.example.org^$image\n@@||ads.example.org^$image"
+	parsed, err := parseDNSList(in, 100, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.canonical(); got != "a.test\n||ads.example.org^\n@@||ok.ads.example.org^" {
+		t.Fatal(got)
+	}
+	second, err := parseDNSList(parsed.canonical(), 100, false)
+	if err != nil || second.canonical() != parsed.canonical() {
+		t.Fatal("non-idempotent", err)
+	}
+}
+
+func TestScopedHashCollision(t *testing.T) {
+	const a, b = "endpoint-2kqge2lg3kc30.test", "endpoint-q4q9bho0lbz5.test"
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{cachedSource(t, e, "collision", "||"+a+"^\n@@||"+b+"^")}
+	p.reindex()
+	for i := 0; i < 10; i++ {
+		if !p.decide("nested."+a, 1).block || p.decide("nested."+b, 1).block {
+			t.Fatal("suffix collision")
+		}
+	}
+}
+
+func benchmarkFeed(tb testing.TB, text string) feed {
+	tb.Helper()
+	f := feed{ID: "test", Enabled: true}
+	parsed, err := parseDNSList(text, 500000, true)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if err = f.compile(parsed); err != nil {
+		tb.Fatal(err)
+	}
+	f.idx = makeIndex(parsed.names)
+	f.mask = 1
+	return f
+}
+func syntheticList(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "endpoint-%d.example.org\n", i)
+	}
+	b.WriteString("@@||pass.endpoint-42.example.org^\n")
+	return b.String()
+}
+func BenchmarkRuleCompile(b *testing.B) {
+	text := syntheticList(10000)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(text)))
+	for b.Loop() {
+		benchmarkFeed(b, text)
+	}
+}
+func BenchmarkDNSLookup(b *testing.B) {
+	p := newPolicy()
+	p.Feeds = []feed{benchmarkFeed(b, syntheticList(10000))}
+	p.reindex()
+	for _, c := range []struct {
+		label, name string
+		block       bool
+	}{
+		{"exact", "endpoint-42.example.org", true},
+		{"suffix", "one.endpoint-42.example.org", true},
+		{"exception", "pass.endpoint-42.example.org", false},
+		{"miss", "ordinary.example.org", false},
+	} {
+		b.Run(c.label, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if p.decide(c.name, 1).block != c.block {
+					b.Fatal(c.name)
+				}
+			}
+		})
+	}
+}
+
+func TestZeroFalsePositivesReferenceSet(t *testing.T) {
+	names := strings.Fields(exceptionText)
+	if len(names) != len(protected) {
+		t.Fatal("invalid or duplicate built-in exceptions")
+	}
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{cachedSource(t, e, "regression", "||"+strings.Join(names, "^\n||")+"^")}
+	p.reindex()
+	for _, n := range []string{"img.alicdn.com", "static.hdslb.com", "pay.weixin.qq.com", "cashier.alipay.com", "api.bilibili.com", "v.qq.com", "www.iqiyi.com", "www.netflix.com"} {
+		if d := p.decide(n, 1); !d.protected || d.block {
+			t.Fatalf("reference set false positive on %s: %+v", n, d)
+		}
+		if !p.decide("ads."+n, 1).block {
+			t.Fatal("exception widened", n)
+		}
+	}
+}

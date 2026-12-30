@@ -558,10 +558,12 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decis
 		if !d.block && (d.scoped || d.hit != "") {
 			return d
 		}
-		if d.protected || sensitive(n) {
+		if d.protected || (!d.block && sensitive(n) && p.scopedFeeds == 0) {
 			return decision{}
 		}
-		if i > 0 && d.block && (!d.subscribed || d.trusted) {
+		// A single configured source suffices to block a reachable hop.
+		// The stricter trust threshold still governs automatic learning.
+		if i > 0 && d.block {
 			match = d
 			match.alias = n
 		}
@@ -570,6 +572,7 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decis
 }
 
 type decision struct {
+	source     string
 	scoped     bool
 	alias      string
 	block      bool
@@ -577,23 +580,6 @@ type decision struct {
 	protected  bool
 	subscribed bool
 	trusted    bool
-}
-
-// Exact, reviewable first-party endpoints for secure login, payments,
-// updates, challenge and connectivity checks. No wildcard auto-allow.
-var protected = map[string]bool{
-	"accounts.google.com": true, "login.microsoftonline.com": true, "login.live.com": true,
-	"appleid.apple.com": true, "account.apple.com": true, "idmsa.apple.com": true,
-	"challenges.cloudflare.com": true, "www.recaptcha.net": true, "captcha.gtimg.com": true,
-	"passport.bilibili.com": true, "passport.baidu.com": true, "login.taobao.com": true,
-	"passport.jd.com": true, "open.weixin.qq.com": true, "login.weixin.qq.com": true,
-	"auth.openai.com": true,
-	"open.alipay.com": true, "cashier.alipay.com": true, "pay.weixin.qq.com": true, "www.paypal.com": true,
-	"download.windowsupdate.com": true, "update.microsoft.com": true, "swscan.apple.com": true,
-	"downloads.openwrt.org": true, "github.com": true, "raw.githubusercontent.com": true,
-	"captive.apple.com": true, "www.msftconnecttest.com": true, "connectivitycheck.gstatic.com": true,
-	"www.apple.com": true, "www.microsoft.com": true, "www.baidu.com": true, "www.google.com": true,
-	"www.youtube.com": true, "www.bilibili.com": true, "www.taobao.com": true, "www.jd.com": true,
 }
 
 func sensitive(n string) bool {
@@ -669,12 +655,12 @@ func (p *policy) decide(n string, now int64) decision {
 		if p.local != nil {
 			mask := p.local.lookup(key, fnv40(key))
 			if mask&localAllow != 0 {
-				return decision{hit: "local allow"}
+				return decision{hit: "local allow", source: "local"}
 			}
 			localDeny = localDeny || mask&localBlock != 0
 		}
 		if r, ok := p.White[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
-			return decision{hit: r.Batch + " " + key}
+			return decision{hit: r.Batch + " " + key, source: r.Source}
 		}
 		if r, ok := p.Black[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
 			if r.Source == "manual" && manual.Domain == "" {
@@ -685,26 +671,31 @@ func (p *policy) decide(n string, now int64) decision {
 		}
 		_, key, _ = strings.Cut(key, ".")
 	}
+	if protected[n] {
+		return decision{protected: true, source: "builtin"}
+	}
+	if id := p.exception(n); id != "" {
+		return decision{hit: "@@ " + id, source: id}
+	}
 	if manual.Domain != "" {
-		return decision{block: true, hit: manual.Batch + " " + manual.Domain}
+		return decision{block: true, hit: manual.Batch + " " + manual.Domain, source: "manual"}
 	}
 	if localDeny {
-		return decision{block: true, hit: "local block"}
+		return decision{block: true, hit: "local block", source: "local"}
 	}
-	if protected[n] {
-		return decision{protected: true}
-	}
-	if sensitive(n) {
-		return decision{}
-	}
-	evidence := p.unified.lookup(n, fnv40(n))
-	mask := evidence & p.enabled
-	if mask != 0 {
-		trusted := p.trustedEvidence(n, evidence)
+
+	evidence, source, inherited := p.membership(n)
+	if evidence != 0 {
+		// Preserve the compatibility guard on legacy plain host lists.
+		// An explicit subtree is effective even for labels like "cdn".
+		if sensitive(n) && evidence&p.scopedFeeds == 0 {
+			return decision{}
+		}
+		trusted := !inherited && !sensitive(n) && p.trustedEvidence(n, evidence)
 		if !trusted {
 			auto = ""
 		}
-		return decision{block: true, subscribed: true, hit: auto, trusted: trusted}
+		return decision{block: true, subscribed: true, hit: auto, trusted: trusted, source: source}
 	}
 	return decision{}
 }

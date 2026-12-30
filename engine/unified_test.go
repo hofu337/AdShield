@@ -203,7 +203,7 @@ func TestSubscriptionUnionSnapshot(t *testing.T) {
 // Inspect one cache in isolation before exercising multi-source publication.
 func (e *Engine) loadFeed(f *feed) error {
 	names, err := e.readFeed(f)
-	if err == nil && len(names) > 0 {
+	if err == nil && (len(names) > 0 || f.match != nil) {
 		f.idx = makeIndex(names)
 		f.mask = 1
 	}

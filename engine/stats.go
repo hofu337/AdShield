@@ -14,6 +14,9 @@ type entry struct {
 	Time     int64  `json:"time"`
 	Category string `json:"category"`
 	Message  string `json:"message"`
+	Domain   string `json:"domain,omitempty"`
+	Alias    string `json:"alias,omitempty"`
+	Source   string `json:"source,omitempty"`
 }
 
 // DNSCounters counts completed listener requests. Traffic bypassing the
@@ -157,10 +160,12 @@ func (e *Engine) saveStats() {
 	}
 }
 func (e *Engine) logLocked(category, msg string) {
-	if len(msg) > 512 {
-		msg = msg[:512]
+	e.appendLocked(entry{Time: time.Now().Unix(), Category: category, Message: msg})
+}
+func (e *Engine) appendLocked(row entry) {
+	if len(row.Message) > 512 {
+		row.Message = row.Message[:512]
 	}
-	row := entry{time.Now().Unix(), category, msg}
 	if len(e.log) < e.limit {
 		e.log = append(e.log, row)
 		return
@@ -268,14 +273,17 @@ func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, f
 	if e.core {
 		return
 	}
-	switch {
-	case failure != "":
-		e.logLocked("error", "dns "+failure+" "+ip+" "+n+" "+dnsReasons[failure])
-	case d.block:
-		e.logLocked("block", ip+" "+n)
-	default:
-		e.logLocked("dns", ip+" "+n)
+	row := entry{Time: now, Category: "dns", Domain: n, Alias: d.alias, Source: d.source, Message: ip + " " + n}
+	if failure != "" {
+		row.Category = "error"
+		row.Message = "dns " + failure + " " + ip + " " + n + " " + dnsReasons[failure]
+	} else if d.block {
+		row.Category = "block"
+		if d.alias != "" {
+			row.Message += " -> " + d.alias
+		}
 	}
+	e.appendLocked(row)
 	if failure == "" && d.hit != "" {
 		e.stats.Hits[d.hit]++
 	}

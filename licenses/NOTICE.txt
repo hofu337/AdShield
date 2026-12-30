@@ -1,0 +1,8 @@
+AdShield 4.0.0
+
+本发行版将 github.com/AdguardTeam/urlfilter v0.23.4 链接到过滤引擎，
+组合程序按 GNU GPL 第三版分发。完整条款见 urlfilter@v0.23.4.txt。
+本仓库原有 MIT 许可和第三方版权声明保留，各独立组件维持原许可。
+对应源码包括构建和安装脚本，依赖版本与摘要见 go.mod 和 go.sum。
+上游源码 https://github.com/AdguardTeam/urlfilter/tree/v0.23.4
+项目源码 https://github.com/hofu337/AdShield

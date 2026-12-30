@@ -58,8 +58,11 @@ func TestAliasChainValidation(t *testing.T) {
 			t.Fatal("invalid chain became evidence", m)
 		}
 	}
+	single := chainMessage(t, dns.TypeA, first, "tracker.example.net. 10 IN A 1.1.1.1")
+	if hit := p.aliasDecision(single, 1, clientRules{}); !hit.block || hit.trusted || hit.alias != "tracker.example.net" {
+		t.Fatal("single-source block must not become learned evidence", hit)
+	}
 	for _, m := range []*dns.Msg{
-		chainMessage(t, dns.TypeA, first, "tracker.example.net. 10 IN A 1.1.1.1"),  // only one weak source
 		chainMessage(t, dns.TypeA, last, ip, "store.example.org. 10 IN A 1.1.1.1"), // disconnected
 		chainMessage(t, dns.TypeA, first, last, "ads.example.com. 10 IN CNAME login.example.net.", "login.example.net. 10 IN A 1.1.1.1"),
 	} {
@@ -276,5 +279,33 @@ func TestIndependentStrategyLimits(t *testing.T) {
 	e.SetPolicyData("recognition", nil, 0)
 	if e.live.Load().decide("adbroker.example.org", 1).trusted {
 		t.Fatal("policy rollback failed")
+	}
+}
+
+func TestReachableIntermediateAndAttribution(t *testing.T) {
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{cachedSource(t, e, "wildcard", "||beacon.example.net^\n@@||exempt.example.net^")}
+	if err := e.commit(p); err != nil {
+		t.Fatal(err)
+	}
+	const first = "store.example.org. 60 IN CNAME cdn.beacon.example.net."
+	for _, name := range []string{"ordinary.example.net", "exempt.example.net"} {
+		m := chainMessage(t, dns.TypeAAAA, first, "cdn.beacon.example.net. 60 IN CNAME "+name+".", name+". 60 IN AAAA 2606:4700:4700::1111")
+		d := p.aliasDecision(m, 1, clientRules{})
+		if name == "exempt.example.net" {
+			if d.block {
+				t.Fatal("later exception lost")
+			}
+			continue
+		}
+		if !d.block || d.trusted || d.alias != "cdn.beacon.example.net" {
+			t.Fatal(d)
+		}
+		e.account(time.Now(), "127.0.0.1", "store.example.org", true, d, "")
+		logs := send(t, e, "logs", `{"category":"block","search":"beacon"}`).(map[string]any)["items"].([]entry)
+		if len(logs) != 1 || logs[0].Domain != "store.example.org" || logs[0].Alias != d.alias || logs[0].Source != "wildcard" {
+			t.Fatal(logs)
+		}
 	}
 }

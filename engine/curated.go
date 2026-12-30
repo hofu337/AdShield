@@ -29,7 +29,7 @@ func officialFeed(raw string) bool { return raw == awa || raw == hgz || companio
 
 // Treat both downloads as one generation. Never interpret mixed browser
 // filters, regular expressions, resources or modifiers as whole DNS zones.
-func pairedDomains(ctx context.Context, c *http.Client, url string, body []byte, limit, rows int) ([]string, error) {
+func pairedDomains(ctx context.Context, c *http.Client, url string, body []byte, limit, rows int) (*parsedList, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", companion(url), nil)
 	if err != nil {
 		return nil, err
@@ -50,9 +50,18 @@ func pairedDomains(ctx context.Context, c *http.Client, url string, body []byte,
 	if url == goodDNS {
 		minimum = 500
 	}
-	return dedicatedDomains(string(body), string(raw), rows, minimum, 50)
+	return dedicatedRules(string(body), string(raw), rows, minimum, 50)
 }
 func dedicatedDomains(body, exceptions string, rows, minimum, minExceptions int) ([]string, error) {
+	rules, err := dedicatedRules(body, exceptions, rows, minimum, minExceptions)
+	if err != nil {
+		return nil, err
+	}
+	return rules.names, nil
+}
+
+func dedicatedRules(body, exceptions string, rows, minimum, minExceptions int) (*parsedList, error) {
+	result := new(parsedList)
 	allow, deny := map[string]bool{}, map[string]bool{}
 	for i, raw := range []string{exceptions, body} {
 		for line := range strings.SplitSeq(raw, "\n") {
@@ -80,8 +89,16 @@ func dedicatedDomains(body, exceptions string, rows, minimum, minExceptions int)
 				continue
 			}
 			if except {
+				result.valid++
+				if allow[n] {
+					result.duplicates++
+				}
 				allow[n] = true
 			} else if (adLabel(n) || dedicatedAdHost(n)) && !protected[n] && !sensitive(n) {
+				result.valid++
+				if deny[n] {
+					result.duplicates++
+				}
 				deny[n] = true
 			}
 			if len(allow)+len(deny) > rows {
@@ -107,5 +124,10 @@ next:
 		return nil, invalid
 	}
 	slices.Sort(names)
-	return names, nil
+	result.names, result.subtree = names, deny
+	for n := range allow {
+		result.allow = append(result.allow, n)
+	}
+	slices.Sort(result.allow)
+	return result, nil
 }
