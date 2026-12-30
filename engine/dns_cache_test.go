@@ -10,40 +10,13 @@ import (
 )
 
 func TestCacheTTLAndScope(t *testing.T) {
-	e := new(Engine)
+
 	q := new(dns.Msg).SetQuestion("store.example.org.", dns.TypeA)
 	const client, upstream = "10.0.0.1", "192.168.0.1:53"
-	slot, key := e.cacheSlot(q, client, upstream, false)
-	m := chainMessage(t, dns.TypeA, "store.example.org. 3 IN CNAME target.example.net.", "target.example.net. 120 IN A 8.8.8.8")
-	a := cacheAnswer(key, m)
-	if slot == nil || a == nil {
-		t.Fatal("valid answer skipped")
+	if _, ok := cacheKey(q, client, upstream, false); !ok {
+		t.Fatal("normal query skipped")
 	}
-	slot.Store(a)
-	m.Answer[0].Header().Ttl = 500
-	hit := slot.Load().lookup(key, 7, a.stored.Add(2*time.Second))
-	if hit == nil || hit.Id != 7 || hit.Answer[0].Header().Ttl != 1 || hit.Answer[1].Header().Ttl != 118 {
-		t.Fatal(hit)
-	}
-	hit.Answer[1].(*dns.A).A[0] = 10
-	if a.lookup(key, 8, a.stored).Answer[1].(*dns.A).A.String() != "8.8.8.8" {
-		t.Fatal("shared cache mutated")
-	}
-	if a.lookup(key, 7, a.stored.Add(3*time.Second)) != nil || a.lookup(key, 7, a.stored.Add(-time.Second)) != nil {
-		t.Fatal("expired hit")
-	}
-	for _, change := range []func(*answerKey){
-		func(k *answerKey) { k.tcp = true }, func(k *answerKey) { k.client = "10.0.0.2" },
-		func(k *answerKey) { k.upstream = "1.1.1.1:53" }, func(k *answerKey) { k.question.Name = "other.example.org." },
-		func(k *answerKey) { k.question.Qtype = dns.TypeAAAA }, func(k *answerKey) { k.udpSize = 1232 },
-	} {
-		changed := key
-		change(&changed)
-		if a.lookup(changed, 13, a.stored) != nil {
-			t.Fatal("cache leaked across keys", changed)
-		}
-	}
-	if slot, _ := e.cacheSlot(q, "", upstream, false); slot != nil {
+	if _, ok := cacheKey(q, "", upstream, false); ok {
 		t.Fatal("diagnostic cached")
 	}
 	for _, mutate := range []func(*dns.Msg){
@@ -56,7 +29,7 @@ func TestCacheTTLAndScope(t *testing.T) {
 	} {
 		x := q.Copy()
 		mutate(x)
-		if slot, _ := e.cacheSlot(x, client, upstream, false); slot != nil {
+		if _, ok := cacheKey(x, client, upstream, false); ok {
 			t.Fatal("special query cached", x)
 		}
 	}
@@ -65,7 +38,7 @@ func TestCacheTTLAndScope(t *testing.T) {
 func TestCacheRejectsUnsafeAnswers(t *testing.T) {
 	const good = "store.example.org. 60 IN A 8.8.8.8"
 	m := chainMessage(t, dns.TypeA, good)
-	k := answerKey{question: m.Question[0]}
+	k, _ := cacheKey(new(dns.Msg).SetQuestion(m.Question[0].Name, dns.TypeA), "client", "upstream", false)
 	for _, row := range []string{
 		"store.example.org. 0 IN A 8.8.8.8",
 		"store.example.org. 20 IN A 0.0.0.0",
@@ -73,7 +46,7 @@ func TestCacheRejectsUnsafeAnswers(t *testing.T) {
 		"store.example.org. 20 IN A 198.18.1.5",
 		"store.example.org. 20 IN CNAME target.example.org.",
 	} {
-		if cacheAnswer(k, chainMessage(t, dns.TypeA, row)) != nil {
+		if cacheAnswer(k, chainMessage(t, dns.TypeA, row)) {
 			t.Fatal(row)
 		}
 	}
@@ -96,7 +69,7 @@ func TestCacheRejectsUnsafeAnswers(t *testing.T) {
 	} {
 		x := m.Copy()
 		mutate(x)
-		if cacheAnswer(k, x) != nil {
+		if cacheAnswer(k, x) {
 			t.Fatal("unsafe answer cached", x)
 		}
 	}

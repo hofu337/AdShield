@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"adshield/cache"
 	"adshield/netguard"
 	"context"
 	"crypto/rand"
@@ -32,7 +33,7 @@ type Engine struct {
 	wg           sync.WaitGroup
 	stop         sync.Once
 	servers      []*dns.Server
-	cache        dnsCache
+	cache        *cache.Cache
 	required     atomic.Int32
 	serving      atomic.Int32
 	listenerLost chan struct{}
@@ -143,7 +144,7 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	e := &Engine{core: core, dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
+	e := &Engine{cache: cache.New(), core: core, dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		var kb uint64
 		if _, err = fmt.Sscanf(string(b), "MemTotal: %d", &kb); err == nil && kb <= 262144 {
@@ -229,6 +230,7 @@ func (e *Engine) Close() {
 			_ = s.Shutdown()
 		}
 		e.wg.Wait()
+		e.cache.Close()
 		e.flushLearned()
 		e.saveStats()
 	})

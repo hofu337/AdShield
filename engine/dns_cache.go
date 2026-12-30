@@ -1,33 +1,14 @@
 package engine
 
 import (
+	"adshield/cache"
+	"adshield/netguard"
 	"slices"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"github.com/miekg/dns"
 	"golang.org/x/net/publicsuffix"
 )
-
-// Entries hold immutable, unfiltered upstream answers. A collision evicts an
-// entry, never matches it. The normal request, response and accounting paths
-// still run for every cache hit.
-type dnsCache [256]atomic.Pointer[cachedAnswer]
-
-type answerKey struct {
-	question         dns.Question
-	client, upstream string
-	udpSize          uint16
-	tcp              bool
-}
-
-type cachedAnswer struct {
-	key      answerKey
-	stored   time.Time
-	lifetime time.Duration
-	reply    *dns.Msg
-}
 
 // Allow only plain EDNS0. DNSSEC, ECS, cookies and all other extended
 // options need a fresh exchange and must never be replayed to another query.
@@ -40,68 +21,55 @@ func plainOptions(m *dns.Msg) bool {
 		opt.UDPSize() >= 512 && len(opt.Option) == 0
 }
 
-func (e *Engine) cacheSlot(q *dns.Msg, client, addr string, tcp bool) (*atomic.Pointer[cachedAnswer], answerKey) {
-	if client == "" || len(q.Question) != 1 || q.MsgHdr != (dns.MsgHdr{Id: q.Id, RecursionDesired: true}) ||
-		len(q.Answer)+len(q.Ns) != 0 || !plainOptions(q) {
-		return nil, answerKey{}
+func cacheKey(q *dns.Msg, client, addr string, tcp bool) (cache.Key, bool) {
+	if client == "" || len(q.Question) != 1 || q.MsgHdr != (dns.MsgHdr{Id: q.Id, RecursionDesired: true}) || len(q.Answer)+len(q.Ns) != 0 || !plainOptions(q) {
+		return cache.Key{}, false
 	}
-	question := q.Question[0]
-	if question.Qclass != dns.ClassINET || (question.Qtype != dns.TypeA && question.Qtype != dns.TypeAAAA) {
-		return nil, answerKey{}
+	x := q.Question[0]
+	if x.Qclass != dns.ClassINET || (x.Qtype != dns.TypeA && x.Qtype != dns.TypeAAAA) || netguard.Local(x.Name, false) {
+		return cache.Key{}, false
 	}
-	k := answerKey{question: question, client: client, upstream: addr, tcp: tcp}
+	k := cache.Key{Name: strings.ToLower(x.Name), Type: x.Qtype, Upstream: addr, TCP: tcp}
 	if opt := q.IsEdns0(); opt != nil {
-		k.udpSize = opt.UDPSize()
+		k.UDP = opt.UDPSize()
 	}
-	count := len(e.cache)
-	if e.low {
-		count /= 4
-	}
-	h := fnv40(question.Name) ^ fnv40(client) ^ uint64(question.Qtype)
-	return &e.cache[h&uint64(count-1)], k
+	return k, true
 }
 
-func (a *cachedAnswer) lookup(k answerKey, id uint16, now time.Time) *dns.Msg {
-	if a == nil || a.key != k {
-		return nil
+// Never put a synthetic block in the negative pool. This callback only
+// sees validated upstream packets, before local response filtering.
+func cacheAnswer(k cache.Key, m *dns.Msg) bool {
+	if len(m.Question) != 1 || !strings.EqualFold(m.Question[0].Name, k.Name) || m.Question[0].Qtype != k.Type || m.Truncated || len(m.Answer) > 12 || !plainOptions(m) || m.AuthenticatedData || m.CheckingDisabled || m.Zero || m.Len() > 1232 {
+		return false
 	}
-	age := now.Sub(a.stored)
-	if age < 0 || age >= a.lifetime {
-		return nil
+	if len(m.Answer) == 0 {
+		if len(m.Ns) == 0 {
+			return m.Rcode == dns.RcodeNameError
+		}
+		soa, ok := m.Ns[0].(*dns.SOA)
+		return (m.Rcode == dns.RcodeSuccess || m.Rcode == dns.RcodeNameError) && len(m.Ns) == 1 && ok && soa.Hdr.Class == dns.ClassINET && dns.IsSubDomain(soa.Hdr.Name, k.Name)
 	}
-	m := a.reply.Copy()
-	m.Id = id
-	for _, rr := range m.Answer {
-		rr.Header().Ttl -= uint32(age / time.Second)
-	}
-	return m
-}
-
-// Expire the complete response at its shortest TTL. Do not retain partial
-// aliases, unrelated records, synthetic addresses or private namespaces.
-func cacheAnswer(k answerKey, m *dns.Msg) *cachedAnswer {
-	if len(m.Answer) == 0 || len(m.Answer) > 12 || len(m.Ns) != 0 || !plainOptions(m) ||
-		m.AuthenticatedData || m.CheckingDisabled || m.Zero || m.Len() > 1232 {
-		return nil
+	if len(m.Ns) != 0 {
+		return false
 	}
 	var path aliasPath
 	n := addressPath(m, &path)
 	if n == 0 {
-		return nil
+		return false
 	}
 	for _, name := range path[:n] {
 		if _, icann := publicsuffix.PublicSuffix(name); !icann || strings.HasSuffix(name, ".arpa") {
-			return nil
+			return false
 		}
 	}
-	lifetime := 5 * time.Minute
+
 	for _, rr := range m.Answer {
 		h := rr.Header()
-		if h.Class != dns.ClassINET || (h.Rrtype != k.question.Qtype && h.Rrtype != dns.TypeCNAME) ||
+		if h.Class != dns.ClassINET || (h.Rrtype != k.Type && h.Rrtype != dns.TypeCNAME) ||
 			h.Ttl == 0 || h.Ttl > 0x7fffffff || !slices.Contains(path[:n], strings.ToLower(strings.TrimSuffix(h.Name, "."))) {
-			return nil
+			return false
 		}
-		lifetime = min(lifetime, time.Duration(h.Ttl)*time.Second)
+
 	}
-	return &cachedAnswer{k, time.Now(), lifetime, m.Copy()}
+	return true
 }

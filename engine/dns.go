@@ -182,12 +182,13 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.M
 	if addr == "" {
 		return nil, "NO_UPSTREAM"
 	}
-	slot, key := e.cacheSlot(q, cacheClient, addr, tcp)
-	if slot != nil {
-		if m := slot.Load().lookup(key, q.Id, time.Now()); m != nil {
-			return m, ""
-		}
+	if k, ok := cacheKey(q, cacheClient, addr, tcp); ok {
+		return e.cache.Resolve(k, q, func(query *dns.Msg) (*dns.Msg, string) { return e.exchange(query, tcp, addr) }, func(m *dns.Msg) bool { return cacheAnswer(k, m) })
 	}
+	return e.exchange(q, tcp, addr)
+}
+
+func (e *Engine) exchange(q *dns.Msg, tcp bool, addr string) (*dns.Msg, string) {
 	// Bound repeated queries independently of which upstream is configured.
 	question := q.Question[0]
 	question.Name = strings.ToLower(question.Name)
@@ -252,11 +253,6 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.M
 		case dns.RcodeSuccess, dns.RcodeNameError:
 		default:
 			return m, "UPSTREAM_ERROR"
-		}
-		if slot != nil {
-			if entry := cacheAnswer(key, m); entry != nil {
-				slot.Store(entry)
-			}
 		}
 		return m, ""
 	}
