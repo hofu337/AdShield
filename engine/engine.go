@@ -76,6 +76,7 @@ type policy struct {
 	local         *index
 	uniqueDomains int
 	enabled       uint64
+	scopedFeeds   uint64
 
 	Auto    bool
 	Device  string
@@ -289,7 +290,7 @@ func (e *Engine) validate(p *policy) error {
 		if total > 2*maxRows {
 			return invalid
 		}
-		if len(names) > 0 {
+		if len(names) > 0 || f.match != nil {
 			f.idx = p.unified
 			f.mask = 1 << i
 			p.unified.add(names, f.mask)

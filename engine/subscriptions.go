@@ -24,17 +24,21 @@ const awa = "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/mai
 const hgz = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt"
 
 type feed struct {
-	ID                     string `json:"id"`
-	Name                   string `json:"name"`
-	URL                    string `json:"url"`
-	Enabled                bool   `json:"enabled"`
-	Count                  int    `json:"count"`
-	Updated                int64  `json:"updated"`
-	Status                 string `json:"status"`
-	ETag, Modified, Digest string `json:",omitempty"`
-	PreviousDigest         string `json:",omitempty"`
-	SHA256                 string `json:"sha256,omitempty"`
-	CanRollback            bool   `json:"canRollback,omitempty"`
+	ID                     string  `json:"id"`
+	Name                   string  `json:"name"`
+	URL                    string  `json:"url"`
+	Enabled                bool    `json:"enabled"`
+	Count                  int     `json:"count"`
+	Updated                int64   `json:"updated"`
+	Status                 string  `json:"status"`
+	ETag, Modified, Digest string  `json:",omitempty"`
+	PreviousDigest         string  `json:",omitempty"`
+	SHA256                 string  `json:"sha256,omitempty"`
+	CanRollback            bool    `json:"canRollback,omitempty"`
+	Duplicates             int     `json:"duplicates"`
+	ValidRules             int     `json:"validRules"`
+	DedupRate              float64 `json:"dedupRate"`
+	match                  *dnsMatcher
 	idx                    *index
 	mask                   uint64
 	content                [32]byte
@@ -184,7 +188,7 @@ func (e *Engine) subscription(r request) error {
 		f.reset()
 		f.Digest = previous
 		names, err := e.readFeed(f)
-		if err != nil || len(names) == 0 {
+		if err != nil || (len(names) == 0 && f.match == nil) {
 			return errors.New("旧规则快照缺失或校验失败，已保留当前版本")
 		}
 		_, limit := e.limits()
@@ -359,23 +363,14 @@ func (e *Engine) readFeed(f *feed) ([]string, error) {
 	if err != nil || len(b) > max || fmt.Sprintf("%x", sha256.Sum256(b)) != f.Digest {
 		return nil, invalid
 	}
-	names, err := parseList(string(b), maxRows)
+	parsed, err := parseDNSList(string(b), maxRows, f.URL == hgz)
 	if err != nil {
 		return nil, err
 	}
-	// Hash canonical contents without materializing an extra copy of the list.
-	h := sha256.New()
-	var row [254]byte
-	for i, n := range names {
-		k := copy(row[:], n)
-		if i < len(names)-1 {
-			row[k] = '\n'
-			k++
-		}
-		h.Write(row[:k])
+	if err = f.compile(parsed); err != nil {
+		return nil, err
 	}
-	h.Sum(f.content[:0])
-	f.Count = len(names)
+	names := parsed.names
 	f.Status = "ok"
 	return names, nil
 }
@@ -454,16 +449,24 @@ func (e *Engine) download(id string) error {
 		if err != nil || len(raw) > max {
 			return invalid
 		}
-		var names []string
+		var parsed *parsedList
 		if companion(f.URL) != "" {
-			names, err = pairedDomains(e.ctx, c, f.URL, raw, max, maxRows)
+			parsed, err = pairedDomains(e.ctx, c, f.URL, raw, max, maxRows)
+			if err != nil {
+				return err
+			}
+
 		} else {
-			names, err = parseList(string(raw), maxRows)
+			parsed, err = parseDNSList(string(raw), maxRows, f.URL == hgz)
+			if err != nil {
+				return err
+			}
 		}
+		names := parsed.names
 		if err != nil || len(names)*2 < f.Count || f.URL == awa && len(names) < 100 || f.URL == hgz && len(names) < 10000 {
 			return invalid
 		}
-		normalized = []byte(strings.Join(names, "\n"))
+		normalized = []byte(parsed.canonical())
 		if len(normalized) > max {
 			return invalid
 		}
@@ -471,12 +474,15 @@ func (e *Engine) download(id string) error {
 		f.Digest = hex.EncodeToString(fingerprint[:])
 		f.ETag = resp.Header.Get("ETag")
 		f.Modified = resp.Header.Get("Last-Modified")
-		if f.idx == nil || fingerprint != f.content {
+		if f.idx == nil || f.Digest != original {
+			f.ValidRules = 0
+			if err := f.compile(parsed); err != nil {
+				return err
+			}
 			f.idx = makeIndex(names)
 			f.mask = 1
-			f.content = fingerprint
 		}
-		f.Count = len(names)
+		f.metrics(parsed)
 	} else if resp.StatusCode != http.StatusNotModified || companion(f.URL) != "" || !cached || (f.ETag == "" && f.Modified == "") {
 		return invalid
 	}
@@ -556,6 +562,7 @@ func (p *policy) reindex() {
 	var total, retained int
 	previous := p.enabled
 	p.enabled = 0
+	p.scopedFeeds = 0
 
 	changed := false
 	for i, f := range p.Feeds {
@@ -574,6 +581,9 @@ func (p *policy) reindex() {
 			continue
 		}
 		p.enabled |= bit
+		if f.match != nil {
+			p.scopedFeeds |= bit
+		}
 		for j := 0; j < i; j++ {
 			g := p.Feeds[j]
 			if g.Enabled && g.idx != nil && g.content == f.content {

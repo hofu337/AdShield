@@ -155,9 +155,24 @@ func host(n string) string {
 // The subscription grammar is intentionally narrow. Unsupported cosmetic and
 // path-specific rules must never be truncated into broader host blocks.
 func parseList(body string, limit int) ([]string, error) {
+	parsed, err := parseDNSList(body, limit, false)
+	if err != nil {
+		return nil, err
+	}
+	return parsed.names, nil
+}
+
+type parsedList struct {
+	names, allow      []string
+	subtree           map[string]bool
+	valid, duplicates int
+}
+
+func parseDNSList(body string, limit int, wildcard bool) (*parsedList, error) {
+	parsed := new(parsedList)
 	// Most feeds are already one name per line. Bound the initial map by
 	// both the input size and the row budget, including for all-comment feeds.
-	denied := make(map[string]struct{}, max(0, min(limit, len(body)/24, 100000)))
+	denied := make(map[string]bool, max(0, min(limit, len(body)/24, 100000)))
 	except := map[string]struct{}{}
 	for raw := range strings.SplitSeq(strings.TrimPrefix(body, "\ufeff"), "\n") {
 		if len(raw) >= 64<<10 {
@@ -198,7 +213,8 @@ func parseList(body string, limit int) ([]string, error) {
 		if allow {
 			line = line[2:]
 		}
-		if strings.HasPrefix(line, "||") {
+		suffix := strings.HasPrefix(line, "||")
+		if suffix {
 			line = strings.TrimSuffix(line[2:], "^")
 		}
 		if i := strings.IndexFunc(line, unicode.IsSpace); i >= 0 {
@@ -214,10 +230,18 @@ func parseList(body string, limit int) ([]string, error) {
 			if name == "" {
 				continue
 			}
+			parsed.valid++
 			if allow {
+				if _, exists := except[name]; exists {
+					parsed.duplicates++
+				}
 				except[name] = struct{}{}
 			} else {
-				denied[name] = struct{}{}
+				scope, exists := denied[name]
+				if exists {
+					parsed.duplicates++
+				}
+				denied[name] = scope || suffix || wildcard
 			}
 			if len(denied)+len(except) > limit {
 				return nil, errors.New("subscription too large")
@@ -226,8 +250,10 @@ func parseList(body string, limit int) ([]string, error) {
 	}
 	for name := range except {
 		delete(denied, name)
+		parsed.allow = append(parsed.allow, strings.Clone(name))
 	}
-	if len(denied) == 0 {
+	slices.Sort(parsed.allow)
+	if len(denied) == 0 && len(except) == 0 {
 		return nil, errors.New("no usable DNS rule")
 	}
 	names := make([]string, 0, len(denied))
@@ -244,5 +270,6 @@ func parseList(body string, limit int) ([]string, error) {
 		names = append(names, page.String()[start:])
 	}
 	slices.Sort(names)
-	return names, nil
+	parsed.names, parsed.subtree = names, denied
+	return parsed, nil
 }

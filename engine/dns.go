@@ -542,6 +542,7 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decis
 }
 
 type decision struct {
+	source     string
 	scoped     bool
 	alias      string
 	block      bool
@@ -657,11 +658,14 @@ func (p *policy) decide(n string, now int64) decision {
 		}
 		_, key, _ = strings.Cut(key, ".")
 	}
+	if id := p.exception(n); id != "" {
+		return decision{hit: "@@ " + id, source: id}
+	}
 	if manual.Domain != "" {
-		return decision{block: true, hit: manual.Batch + " " + manual.Domain}
+		return decision{block: true, hit: manual.Batch + " " + manual.Domain, source: "manual"}
 	}
 	if localDeny {
-		return decision{block: true, hit: "local block"}
+		return decision{block: true, hit: "local block", source: "local"}
 	}
 	if protected[n] {
 		return decision{protected: true}
@@ -669,14 +673,13 @@ func (p *policy) decide(n string, now int64) decision {
 	if sensitive(n) {
 		return decision{}
 	}
-	evidence := p.unified.lookup(n, fnv40(n))
-	mask := evidence & p.enabled
-	if mask != 0 {
-		trusted := p.trustedEvidence(n, evidence)
+	evidence, source, inherited := p.membership(n)
+	if evidence != 0 {
+		trusted := !inherited && p.trustedEvidence(n, evidence)
 		if !trusted {
 			auto = ""
 		}
-		return decision{block: true, subscribed: true, hit: auto, trusted: trusted}
+		return decision{block: true, subscribed: true, hit: auto, trusted: trusted, source: source}
 	}
 	return decision{}
 }
