@@ -18,7 +18,7 @@ import (
 
 func fresh(t *testing.T) *Engine {
 	t.Helper()
-	e, err := New(t.TempDir(), "127.0.0.1:53")
+	e, err := New(t.TempDir(), "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestActionsAndAtomicity(t *testing.T) {
 		t.Fatal("invalid restore")
 	}
 	e.Close()
-	e2, err := New(e.dir, "127.0.0.1:53")
+	e2, err := New(e.dir, "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestStatsAndLogs(t *testing.T) {
 		}
 	}
 	e.Close()
-	e2, err := New(e.dir, "127.0.0.1:53")
+	e2, err := New(e.dir, "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestLoopback(t *testing.T) {
 	// Real UDP and TCP listeners on kernel-assigned loopback ports. The outer
 	// worker forwards to an independent DNS sinkhole only for allow exceptions.
 	upstream := fresh(t)
-	if err := upstream.Start("127.0.0.1:0"); err != nil {
+	if err := upstream.startAt("127.0.0.1:0"); err != nil {
 		if strings.Contains(err.Error(), "operation not permitted") {
 			t.Skipf("loopback restricted: %v", err)
 		}
@@ -271,7 +271,7 @@ func TestLoopback(t *testing.T) {
 	send(t, upstream, "rule", `{"kind":"black","action":"add","domains":["pass.test"],"enabled":true}`)
 	e := fresh(t)
 	e.SetUpstream(upstream.servers[0].PacketConn.LocalAddr().String())
-	if err := e.Start("127.0.0.1:0"); err != nil {
+	if err := e.startAt("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
 	if !e.Running() {
@@ -361,7 +361,7 @@ func TestLiveHTTPS(t *testing.T) {
 		}
 	}
 	e.Close()
-	e2, err := New(e.dir, "127.0.0.1:53")
+	e2, err := New(e.dir, "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}

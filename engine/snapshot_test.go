@@ -40,7 +40,7 @@ func TestFeedRollbackAfterRestart(t *testing.T) {
 		t.Fatal("corrupt cache accepted for conditional update")
 	}
 	e.Close()
-	restarted, err := New(e.dir, "127.0.0.1:53")
+	restarted, err := New(e.dir, "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}

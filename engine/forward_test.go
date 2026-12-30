@@ -102,7 +102,7 @@ func TestFailureCounters(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "totals.json"), []byte(`{"Stats":{"Requests":10,"Total":4}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := New(dir, "127.0.0.1:53")
+	e, err := New(dir, "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestFailureCounters(t *testing.T) {
 	}
 	s.DNSErrors["BUSY"] = 8
 	e.Close()
-	next, err := New(dir, "127.0.0.1:53")
+	next, err := New(dir, "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestSlowTCPReader(t *testing.T) {
 }
 
 func TestCoreCountsWithoutClientHistory(t *testing.T) {
-	e, err := NewCore(t.TempDir(), "127.0.0.1:53")
+	e, err := NewCore(t.TempDir(), "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}

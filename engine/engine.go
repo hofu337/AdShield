@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"adshield/netguard"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -32,6 +33,7 @@ type Engine struct {
 	stop         sync.Once
 	servers      []*dns.Server
 	cache        dnsCache
+	required     atomic.Int32
 	serving      atomic.Int32
 	listenerLost chan struct{}
 	probeMu      sync.Mutex
@@ -112,6 +114,9 @@ func parseUpstream(s string, listen netip.AddrPort) (string, error) {
 	ip := a.Addr()
 	if err != nil || a.Port() == 0 || ip.Zone() != "" || ip.Is4In6() || !(ip.IsLoopback() || ip.IsGlobalUnicast()) {
 		return "", errors.New("上游地址无效，请指定有效的 IP 地址和端口")
+	}
+	if err := netguard.ValidateUpstream(s); err != nil {
+		return "", err
 	}
 	if a == listen {
 		return "", errors.New("上游不能指向自身监听地址")
@@ -211,7 +216,10 @@ func (e *Engine) SetUpstream(addr string) error {
 	return nil
 }
 func (e *Engine) SetAdvisor(f func([]string) string) { e.advisor.Store(f) }
-func (e *Engine) Running() bool                      { return e.serving.Load() == 2 }
+func (e *Engine) Running() bool {
+	want := e.required.Load()
+	return want > 0 && e.serving.Load() == want
+}
 func (e *Engine) Close() {
 	e.stop.Do(func() {
 		e.tx.Lock()

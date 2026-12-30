@@ -12,7 +12,7 @@ import (
 
 func fixture(t *testing.T) *app {
 	t.Helper()
-	s := settings{Web: "127.0.0.1:8088", DNS: "127.0.0.1:5354", Upstream: "127.0.0.1:53", Mode: "external", Refresh: 5, Limit: 1000}
+	s := settings{Web: "127.0.0.1:8088", DNS: "127.0.0.1:5354", Upstream: "192.0.2.15:53", Mode: "external", Refresh: 5, Limit: 1000}
 	a, err := newApp(t.TempDir(), s, true)
 	if err != nil {
 		t.Fatal(err)

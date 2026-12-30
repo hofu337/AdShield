@@ -25,7 +25,7 @@ func TestManualUpstream(t *testing.T) {
 			defer e.Close()
 			installLocal(t, e, dir, "safe.ads.example.com", "ads.example.com", "")
 			addr, calls := cacheUpstream(t)
-			if err := e.Start(net.JoinHostPort(ip, "0")); err != nil {
+			if err := e.startAt(net.JoinHostPort(ip, "0")); err != nil {
 				t.Fatal(err)
 			}
 			endpoint := e.servers[0].PacketConn.LocalAddr().String()
@@ -144,7 +144,7 @@ func TestStandaloneConflict(t *testing.T) {
 				endpoint = pc.LocalAddr().String()
 			}
 			e := fresh(t)
-			err := e.Start(endpoint)
+			err := e.startAt(endpoint)
 			if !errors.Is(err, syscall.EADDRINUSE) || !strings.Contains(err.Error(), "占用") || strings.Contains(err.Error(), endpoint) || e.Running() {
 				t.Fatal(err)
 			}

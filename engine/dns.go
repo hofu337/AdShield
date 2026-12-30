@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"adshield/netguard"
 	"context"
 	"errors"
 	"fmt"
@@ -19,23 +20,39 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// Start binds one administrator-selected endpoint for both transports.
+// Start requires both loopback listeners. A partial bind closes the entire set.
 func (e *Engine) Start(listen string) error {
+	if listen != netguard.IPv4 && listen != netguard.IPv6 {
+		return invalid
+	}
+	return e.startAt(netguard.IPv4, netguard.IPv6)
+}
+func (e *Engine) startAt(endpoints ...string) error {
 	e.tx.Lock()
 	defer e.tx.Unlock()
 	p := e.live.Load()
-	if e.core && p.local == nil {
+	if len(endpoints) == 0 || e.core && p.local == nil || len(e.servers) != 0 || e.ctx.Err() != nil {
 		return invalid
 	}
-	addr, err := netip.ParseAddrPort(listen)
-	ip := addr.Addr()
-	if err != nil || ip.Is4In6() || ip.Zone() != "" || !(ip.IsLoopback() || ip.IsPrivate()) || len(e.servers) != 0 || e.ctx.Err() != nil {
-		return invalid
+	e.required.Store(int32(len(endpoints) * 2))
+	for _, listen := range endpoints {
+		addr, err := netip.ParseAddrPort(listen)
+		if err != nil || !addr.Addr().IsLoopback() {
+			return invalid
+		}
 	}
-	if _, err := parseUpstream(p.upstream, addr); err != nil {
-		return err
+	for _, listen := range endpoints {
+		if err := e.serveAt(listen); err != nil {
+			for _, srv := range e.servers {
+				_ = srv.Shutdown()
+			}
+			e.servers = nil
+			e.listen = netip.AddrPort{}
+			return err
+		}
 	}
-	return e.serveAt(addr.String())
+	e.Log("system", "DNS 回环监听已就绪")
+	return nil
 }
 
 // ListenerLost signals a supervised restart when an activated socket exits.
@@ -50,6 +67,11 @@ func (l boundedListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
 	if err != nil {
 		return nil, err
+	}
+	if tcp, ok := c.(*net.TCPConn); ok {
+		if raw, err := tcp.SyscallConn(); err == nil {
+			_ = netguard.SocketBuffers("tcp", "", raw)
+		}
 	}
 	return boundedConn{c}, nil
 }
@@ -72,7 +94,13 @@ func listenError(protocol string, err error) error {
 }
 
 func (e *Engine) serveAt(listen string) error {
-	tcp, err := net.Listen("tcp", listen)
+	lc := net.ListenConfig{Control: func(network, address string, c syscall.RawConn) error {
+		if err := netguard.SocketBuffers(network, address, c); err != nil {
+			e.Log("network", "套接字缓冲区受系统限制，使用内核允许的大小")
+		}
+		return nil
+	}}
+	tcp, err := lc.Listen(e.ctx, "tcp", listen)
 	if err != nil {
 		return listenError("TCP", err)
 	}
@@ -81,7 +109,7 @@ func (e *Engine) serveAt(listen string) error {
 		tcp.Close()
 		return err
 	}
-	udp, err := net.ListenPacket("udp", tcp.Addr().String())
+	udp, err := lc.ListenPacket(e.ctx, "udp", tcp.Addr().String())
 	if err != nil {
 		tcp.Close()
 		return listenError("UDP", err)
@@ -90,7 +118,7 @@ func (e *Engine) serveAt(listen string) error {
 		{Handler: e, Net: "udp", PacketConn: udp, UDPSize: 4096},
 		{Handler: e, Net: "tcp", Listener: boundedListener{netutil.LimitListener(tcp, cap(e.slots))}, ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
 	}
-	e.servers = servers
+	e.servers = append(e.servers, servers...)
 	for _, srv := range servers {
 		started := make(chan error, 2)
 		var activated atomic.Bool
@@ -120,12 +148,12 @@ func (e *Engine) serveAt(listen string) error {
 		if err = <-started; err != nil {
 			_ = udp.Close()
 			_ = tcp.Close()
-			e.servers = nil
 			return listenError(strings.ToUpper(srv.Net), err)
 		}
 	}
-	e.listen = bound
-	e.Log("system", "DNS 服务已启动，TCP 和 UDP 均已就绪")
+	if !e.listen.IsValid() {
+		e.listen = bound
+	}
 	return nil
 }
 
@@ -253,7 +281,11 @@ func (e *Engine) DiagnosticQuery(filter bool, kind uint16, timeout time.Duration
 	e.probeMu.Lock()
 	defer e.probeMu.Unlock()
 	c := dns.Client{Timeout: timeout}
-	conn, err := c.Dial(e.servers[0].PacketConn.LocalAddr().String())
+	server := e.servers[0]
+	if kind == dns.TypeAAAA && len(e.servers) == 4 {
+		server = e.servers[2]
+	}
+	conn, err := c.Dial(server.PacketConn.LocalAddr().String())
 	if err != nil {
 		return nil, false
 	}
@@ -319,7 +351,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		}
 		return
 	}
-	filtered := e.filterClient(ip, client.Addr().IsLoopback(), now.Unix())
+	filtered := !netguard.Local(q.Question[0].Name, q.Question[0].Qtype == dns.TypePTR) && e.filterClient(ip, client.Addr().IsLoopback(), now.Unix())
 	p := e.live.Load()
 	result := decision{}
 	if name != "" && filtered {
@@ -331,7 +363,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		reply = blocked(q)
 	} else {
 		cacheClient := ip
-		if diagnostic != nil || name == "" {
+		if diagnostic != nil || name == "" || !filtered {
 			cacheClient = ""
 		}
 		reply, failure = e.forward(q, tcp, cacheClient, p.upstream)

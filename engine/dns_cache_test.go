@@ -142,7 +142,7 @@ func TestCacheLivePolicyAndProbes(t *testing.T) {
 	addr, calls := cacheUpstream(t)
 	e := fresh(t)
 	e.SetUpstream(addr)
-	if err := e.Start("127.0.0.1:0"); err != nil {
+	if err := e.startAt("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
 	w := &clientWriter{from: &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 2000}}

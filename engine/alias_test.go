@@ -103,7 +103,7 @@ func TestAliasLoopback(t *testing.T) {
 	}
 	e := fresh(t)
 	e.SetUpstream(pc.LocalAddr().String())
-	if err := e.Start("127.0.0.1:0"); err != nil {
+	if err := e.startAt("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
 	p := e.live.Load().clone()

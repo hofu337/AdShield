@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"adshield/engine"
+	"adshield/netguard"
 )
 
 const version = "0.3.0"
@@ -67,6 +68,17 @@ func loadSettings(dir string) (settings, error) {
 		values["console"] = "loopback"
 	}
 	s = settings{DNS: endpoint(values["listen"], 5354), Web: endpoint(values["console"], 8088), Upstream: endpoint(values["upstream"], 53), Mode: "external", Refresh: 5, Limit: 1000}
+	if s.DNS == netguard.IPv6 {
+		s.DNS = netguard.IPv4
+	}
+	if s.DNS != netguard.IPv4 {
+		return s, errors.New("DNS 只接受双栈回环监听，请手动将 listen 改为 loopback")
+	}
+	if s.Upstream != "" {
+		if err = netguard.ValidateUpstream(s.Upstream); err != nil {
+			return s, err
+		}
+	}
 	if !s.valid() {
 		return s, errors.New("请核对地址，监听须用回环或私网地址，控制台、DNS 与上游不能互相指向")
 	}
@@ -76,7 +88,7 @@ func preflight(s settings) error {
 	if !available("tcp", s.Web) {
 		return errors.New("控制台监听地址不可用或已被占用，请调整 console 或停用冲突服务")
 	}
-	if !available("tcp", s.DNS) || !available("udp", s.DNS) {
+	if !available("tcp", s.DNS) || !available("udp", s.DNS) || !available("udp", netguard.IPv6) || !available("tcp", netguard.IPv6) {
 		return errors.New("DNS 监听地址不可用或已被占用，请检查代理或去广告插件，避免同时监听")
 	}
 	return nil
