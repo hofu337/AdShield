@@ -196,5 +196,7 @@
   "dnsHint": "Configuración de escucha y DNS",
   "audit": "Auditoría",
   "reload": "Recargar reglas locales",
-  "diagnostics": "Diagnóstico anonimizado"
+  "diagnostics": "Diagnóstico anonimizado",
+  "minutes": "min",
+  "bypassHint": "Una dirección por línea. dnsmasq puede ocultar el dispositivo. Solo se aplican excepciones para IP o MAC visibles y fiables."
 }

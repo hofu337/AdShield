@@ -196,5 +196,7 @@
   "dnsHint": "Fail tetapan pendengar dan pelayan huluan",
   "audit": "Audit",
   "reload": "Muat semula peraturan setempat",
-  "diagnostics": "Diagnostik tanpa identiti"
+  "diagnostics": "Diagnostik tanpa identiti",
+  "minutes": "min",
+  "bypassHint": "Satu alamat setiap baris. dnsmasq mungkin menyembunyikan peranti. Hanya IP atau MAC yang kelihatan dan dipercayai boleh dipadankan."
 }

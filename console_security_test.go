@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestHeaderAndAudit(t *testing.T) {
@@ -66,5 +67,42 @@ func TestConsoleReloadAndDiagnostics(t *testing.T) {
 		if bytes.Contains(enc(report), []byte(secret)) {
 			t.Fatal("private data leaked")
 		}
+	}
+}
+func TestConsolePausePresets(t *testing.T) {
+	a := fixture(t)
+	cookie, csrf := direct(t, a)
+	for _, m := range []int{5, 30, 60, 0} {
+		start := time.Now().Unix()
+		expect(t, post(a, "pause", object{"seconds": m * 60}, cookie, csrf), 200)
+		p := expect(t, post(a, "stats", object{}, cookie, csrf), 200)["pauses"].(object)
+		if m == 0 {
+			if len(p) != 0 {
+				t.Fatal("pause did not clear")
+			}
+			continue
+		}
+		duration := int64(p["all"].(float64)) - start
+		if duration < int64(m*60) || duration > int64(m*60)+1 {
+			t.Fatal("wrong pause duration")
+		}
+	}
+}
+
+func TestConsoleBypassIntegration(t *testing.T) {
+	a := fixture(t)
+	id, csrf := direct(t, a)
+	set := object{"action": "set", "ips": []string{"192.168.1.10"}, "macs": []string{"02-01-02-03-04-05"}}
+	expect(t, post(a, "bypass", set, id, csrf), 200)
+	for _, bad := range []object{
+		{"action": "set", "ips": []string{}, "macs": nil},
+		{"action": "set", "ips": []string{"8.8.8.8"}, "macs": []string{}},
+		{"action": "set", "extra": string(bytes.Repeat([]byte{'a'}, 32768)), "ips": []string{}, "macs": []string{}},
+	} {
+		expect(t, post(a, "bypass", bad, id, csrf), 400)
+	}
+	got := expect(t, post(a, "bypass", object{"action": "list"}, id, csrf), 200)
+	if got["ips"].([]any)[0] != "192.168.1.10" || got["macs"].([]any)[0] != "02:01:02:03:04:05" {
+		t.Fatal("bypass not retained")
 	}
 }

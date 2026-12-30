@@ -196,5 +196,7 @@
   "dnsHint": "File di configurazione degli indirizzi e DNS",
   "audit": "Audit",
   "reload": "Ricarica regole locali",
-  "diagnostics": "Diagnostica anonima"
+  "diagnostics": "Diagnostica anonima",
+  "minutes": "min",
+  "bypassHint": "Un indirizzo per riga. dnsmasq può nascondere il dispositivo. Servono indirizzi IP o MAC visibili e affidabili."
 }

@@ -262,11 +262,14 @@ func (a *app) handler() http.Handler {
 			}
 		}
 		var limit int64 = 4096
-		if op == "restore" || op == "rule" {
+		if op == "restore" || op == "rule" || op == "bypass" {
 			if !a.authenticate(w, r, ip, op, nil) {
 				return
 			}
 			limit = 2 << 20
+			if op == "bypass" {
+				limit = 32 << 10
+			}
 			if op == "restore" {
 				limit = 20 << 20
 			}
@@ -353,7 +356,7 @@ func (a *app) action(op string, b []byte) (any, error) {
 			}
 		})
 		return nil, nil
-	case "clientRules", "pause", "rules", "rule", "stats", "observe", "trend", "subscriptions", "subscription", "logs", "clearLogs":
+	case "bypass", "clientRules", "pause", "rules", "rule", "stats", "observe", "trend", "subscriptions", "subscription", "logs", "clearLogs":
 		return a.e.Action(op, b)
 	}
 	return nil, bad

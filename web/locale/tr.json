@@ -196,5 +196,7 @@
   "dnsHint": "Dinleme ve üst DNS ayar dosyası",
   "audit": "Denetim",
   "reload": "Yerel kuralları yenile",
-  "diagnostics": "Anonim tanılama"
+  "diagnostics": "Anonim tanılama",
+  "minutes": "dk",
+  "bypassHint": "Her satıra bir adres yazın. dnsmasq istemciyi gizleyebilir. Yalnızca görünen güvenilir IP veya MAC adresleri eşleştirilir."
 }

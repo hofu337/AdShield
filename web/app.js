@@ -168,7 +168,7 @@ const reads=new Set(['session','dashboard','system','stats','trend','rules','sub
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function api(op, args={}){
   const current=auth
-  const read=reads.has(op)||(op==='clientRules'&&args.action==='list')||(op==='software'&&args.action==='status')
+  const read=reads.has(op)||((op==='clientRules'||op==='bypass')&&args.action==='list')||(op==='software'&&args.action==='status')
   const body=JSON.stringify(args)
   for(let attempt=0; ; attempt++){
     if(current!==auth)throw Error('unauthorized')
@@ -548,7 +548,6 @@ function logMessage(row){
     'local analysis only':text('observe','ai','off')
   }
   let status=Object.hasOwn(exact,raw)?exact[raw]:raw
-  if(row.category==='block'&&rest[0])return esc(raw)+' '+btn('newWhite','white','',rest[0],'add')
   if(row.category==='network'&&op==='DNS'){
     const issues=raw.match(/\[(.*?)\]/)?.[1]
     status=text('test',rest[1]||'',...(issues?issues.split(' '):['ok']))
@@ -562,6 +561,17 @@ function logMessage(row){
   }
   return '<span title="'+esc(raw)+'">'+esc(status)+'</span>'
 }
+// The engine supplies the queried domain separately from the alias that
+// matched. Never parse free-form log text into an executable rule.
+function logRule(row){
+  if(!row.domain||!['block','dns'].includes(row.category))return ''
+  return `<div class="actions">${btn('logWhite','white','',row.domain,'add')}${btn('logBlack','black','',row.domain,'add')}</div>`
+}
+function logSource(row){
+  const source=row.source?esc(row.source):''
+  const alias=row.alias?'<bdi dir="ltr">CNAME · '+esc(row.alias)+'</bdi>':''
+  return [source,alias].filter(Boolean).join('<br>')||'—'
+}
 function logs({items}){
   const filters=select('category','category',[['',t('all')],...categories],category)
   const total=items.length
@@ -570,7 +580,8 @@ function logs({items}){
     '<article><div class="between">'+searchBar(filters)+'<div class="actions">'+
     (offset?btn('prev'):'')+'<span>'+(total?n(offset+1)+' – '+n(Math.min(total,offset+limit))+' / ':'')+
     n(total)+'</span>'+(offset+limit<total?btn('next'):'')+'</div></div>'+
-    table(['time','category','message'],items.slice(offset,offset+limit).map(row=>[stamp(row.time),esc(t(row.category)),[logMessage(row)]]))+'</article>'
+    table(['time','category','message','source','actions'],items.slice(offset,offset+limit).map(row=>[
+      stamp(row.time),esc(t(row.category)),[logMessage(row)],[logSource(row)],logRule(row)]))+'</article>'
 }
 
 function clientDialog(ip) {
@@ -583,7 +594,7 @@ function clientDialog(ip) {
   modal('clientRules',form('clientRule',body))
 }
 
-function settings({sys:s,stats,clients}){
+function settings({sys:s,stats,clients,bypass}){
   const dnsSettings=`<form class="stack" id="settings">
     ${list([['dns',pill(s.dns)],['upstream',pill(!!s.upstream)]])}
     <div class="grid">${field('refresh','interval',s.refresh,'number','required min="1" max="3600"')}
@@ -598,10 +609,16 @@ function settings({sys:s,stats,clients}){
   const policies=Object.entries(clients||{})
   const clientTable=btn('addClient','add','primary','','add')+(policies.length?table(['device','white','black','actions'],
     policies.map(([ip,c])=>[esc(ip),n(c.allow?.length||0),n(c.deny?.length||0),[mini('editClient','edit',ip)+mini('dropClient','delete',ip)]])):'')
+  const exceptions=`<form id="bypass" class="stack">
+    <small>${t('bypassHint')}</small>
+    ${multi('ips','IPv4 / IPv6',(bypass?.ips||[]).join('\n'),'dir="ltr" spellcheck="false"')}
+    ${multi('macs','MAC',(bypass?.macs||[]).join('\n'),'dir="ltr" spellcheck="false"')}
+    <div>${submit()}</div></form>`
   const pauses=Object.entries(stats.pauses||{})
   const pauseForm=`<form class="stack" id="pause"><div class="row">
     ${devices(stats,'','target')}${field('seconds','seconds','300','number','required min="1" max="86400"')}
-    ${submit('pause')}</div></form>
+    ${submit('pause')}</div>
+    <div class="actions">${[5,30,60].map(m=>btn('quickPause',m+' '+t('minutes'),'',m)).join('')}</div></form>
     ${pauses.length?table(['device','expires','actions'],pauses.map(([ip,until])=>[ip==='all'?t('devices'):esc(ip),stamp(until),btn('resume','resume','',ip)])):''}`
   const time=names.map((k,i)=>field(k,k,wall.times[i],'time','required')).join('')
   const wallForm=`<form class="stack" id="wallpaper">
@@ -615,6 +632,7 @@ function settings({sys:s,stats,clients}){
       ${box('observe','<div class="actions">'+check('auto','autoObserve',stats.observe.auto)+devices(stats,stats.observe.device,'watch')+'</div>')}
       ${box('clientRules',clientTable)}
       ${box('pause',pauseForm)}
+      ${box('bypass',exceptions)}
     </div>
     <div class="stack">
       ${box('software',softwarePanel())}
@@ -635,8 +653,8 @@ async function data(){
       return {sys,stats,points:history.points||[]}
     }
     case 'settings':{
-      const [sys,stats,clients]=await Promise.all([api('system'),api('stats'),api('clientRules',{action:'list'})])
-      return {sys,stats,clients}
+      const [sys,stats,clients,bypass]=await Promise.all([api('system'),api('stats'),api('clientRules',{action:'list'}),api('bypass',{action:'list'})])
+      return {sys,stats,clients,bypass}
     }
     case 'black': case 'white': return api('rules',{kind:route,search,offset,limit})
     case 'subscriptions': return api('subscriptions')
@@ -656,7 +674,7 @@ function schedule(){
   timer=setTimeout(()=>{if(dialog.open||$('main select:focus')||$('main button:disabled')) schedule();else refresh(true)},interval*1000)
 }
 // Avoid discarding unsaved edits in a sibling form when a setting takes effect.
-const formIDs=['settings','wallpaper','pause']
+const formIDs=['settings','wallpaper','pause','bypass']
 function drafts(){
   const values=[]
   for(const id of formIDs){
@@ -758,7 +776,7 @@ async function mutate(path,body){
   const result=await api(path,body)
   if(owner!==auth)return
   if(path==='restore'||path==='rollback')formIDs.forEach(clearDraft)
-  if(path==='settings'||path==='pause')clearDraft(path)
+  if(formIDs.includes(path))clearDraft(path)
   if(dialog.open)dialog.close()
   toast(result?.ms!=null?n(result.ms)+' ms':t('done'))
   await refresh()
@@ -834,6 +852,11 @@ async function click(action,id,el){
     case 'refresh':return refresh()
     case 'start':case 'stop':case 'mark':return mutate('observe',{action,device:state.stats.observe.device||''})
     case 'undoObserve':if(confirmAction('undo'))return mutate('observe',{action:'undo'});return
+    case 'logWhite':case 'logBlack':{
+      const kind=action==='logWhite'?'white':'black'
+      if(route!=='logs'||!id||!confirmAction(kind,id))return
+      return mutate('rule',{kind,action:'add',domains:[id],enabled:true,subdomains:false})
+    }
     case 'newBlack':case 'newWhite':return ruleDialog(action==='newBlack'?'black':'white','',id)
     case 'prev':case 'next':
       offset=Math.max(0,offset+(action==='next'?limit:-limit))
@@ -857,6 +880,11 @@ async function click(action,id,el){
     case 'diagnostics':return download('diagnostics.json',JSON.stringify(await api('diagnostics'),null,2))
     case 'backup':return download('backup.json',JSON.stringify(await api('backup')))
     case 'rollback':if(confirmAction('rollback',t('networkConfirm')))return mutate('rollback',{confirm:true});return
+    case 'quickPause':{
+      const minutes=Number(id)
+      if(![5,30,60].includes(minutes))throw Error('invalid')
+      return submitted('pause',{target:$('#pause [name=target]').value,seconds:minutes*60})
+    }
     case 'resume':return mutate('pause',{device:id==='all'?'':id,seconds:0})
     case 'restart':return restart()
     case 'pick':return document.getElementById(id).click()
@@ -965,8 +993,14 @@ async function submitted(id,f){
       const action=dialog.querySelector('[name=device]').readOnly?'edit':'add'
       return mutate('clientRules',{action,device:f.device.trim(),allow,deny})
     }
+    case 'bypass':{
+      const ips=lines(f.ips),macs=lines(f.macs)
+      if(ips.length+macs.length>512)throw Error('invalid')
+      if(!confirmAction('bypass','IP × '+ips.length+' · MAC × '+macs.length))return
+      return mutate('bypass',{action:'set',ips,macs})
+    }
     case 'pause':
-      if(!confirmAction('pause',(f.target||t('devices'))+' · '+f.seconds+' s'))return
+      if(!confirmAction('pause',(f.target||t('devices'))+' · '+(f.seconds%60===0?n(f.seconds/60)+' '+t('minutes'):f.seconds+' s')))return
       return mutate('pause',{device:f.target,seconds:+f.seconds})
     case 'wallpaper':{
       const times=names.map(k=>f[k])

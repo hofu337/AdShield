@@ -196,5 +196,7 @@
   "dnsHint": "Berkas pendengar dan server hulu",
   "audit": "Audit",
   "reload": "Muat ulang aturan lokal",
-  "diagnostics": "Diagnostik anonim"
+  "diagnostics": "Diagnostik anonim",
+  "minutes": "menit",
+  "bypassHint": "Satu alamat per baris. dnsmasq dapat menyembunyikan perangkat. Hanya IP atau MAC tepercaya yang terlihat dapat dikecualikan."
 }
