@@ -194,5 +194,7 @@
   "requirePassword": "Richiedi password",
   "directHint": "Senza password chiunque possa accedere alla console può gestire il servizio.",
   "dnsHint": "File di configurazione degli indirizzi e DNS",
-  "audit": "Audit"
+  "audit": "Audit",
+  "reload": "Ricarica regole locali",
+  "diagnostics": "Diagnostica anonima"
 }

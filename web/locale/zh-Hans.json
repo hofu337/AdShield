@@ -194,5 +194,7 @@
   "requirePassword": "密码登录",
   "directHint": "免密直连允许任何能访问控制台的人管理服务。仅在受信环境使用。",
   "dnsHint": "监听与上游配置文件",
-  "audit": "操作审计"
+  "audit": "操作审计",
+  "reload": "重载本地规则",
+  "diagnostics": "导出脱敏诊断包"
 }

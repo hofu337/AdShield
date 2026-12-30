@@ -194,5 +194,7 @@
   "requirePassword": "Exigir senha",
   "directHint": "Sem senha, qualquer pessoa com acesso ao console poderá administrar o serviço.",
   "dnsHint": "Configuração de escuta e DNS",
-  "audit": "Auditoria"
+  "audit": "Auditoria",
+  "reload": "Recarregar regras locais",
+  "diagnostics": "Diagnóstico anonimizado"
 }

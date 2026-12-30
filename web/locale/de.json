@@ -194,5 +194,7 @@
   "requirePassword": "Passwort erforderlich",
   "directHint": "Ohne Passwort kann jeder mit Zugriff auf die Konsole den Dienst verwalten.",
   "dnsHint": "Konfiguration von Listenern und Upstream",
-  "audit": "Prüfprotokoll"
+  "audit": "Prüfprotokoll",
+  "reload": "Lokale Regeln neu laden",
+  "diagnostics": "Anonymisierte Diagnose"
 }

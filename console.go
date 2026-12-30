@@ -326,6 +326,20 @@ func (a *app) action(op string, b []byte) (any, error) {
 		return a.modelAction(b)
 	case "software":
 		return a.softwareAction(b)
+	case "diagnostics":
+		return a.diagnosticsBundle(), nil
+	case "reload":
+		var req struct{ Confirm bool }
+		if json.Unmarshal(b, &req) != nil || !req.Confirm {
+			return nil, bad
+		}
+		if err := a.reloadLocal(); err != nil {
+			if errors.Is(err, conflict) {
+				return nil, conflict
+			}
+			return nil, bad
+		}
+		return nil, nil
 	case "diagnose":
 		return a.diagnose(b)
 	case "restart":

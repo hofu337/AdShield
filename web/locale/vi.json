@@ -194,5 +194,7 @@
   "requirePassword": "Yêu cầu mật khẩu",
   "directHint": "Khi không dùng mật khẩu, bất kỳ ai truy cập bảng điều khiển cũng có thể quản lý dịch vụ.",
   "dnsHint": "Tệp cấu hình địa chỉ lắng nghe và DNS",
-  "audit": "Kiểm toán"
+  "audit": "Kiểm toán",
+  "reload": "Nạp lại quy tắc cục bộ",
+  "diagnostics": "Xuất chẩn đoán ẩn danh"
 }

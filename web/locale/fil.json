@@ -194,5 +194,7 @@
   "requirePassword": "Humingi ng password",
   "directHint": "Kung walang password, kayang pamahalaan ng sinumang may access sa console ang serbisyo.",
   "dnsHint": "File ng configuration ng mga address at DNS",
-  "audit": "Audit"
+  "audit": "Audit",
+  "reload": "I-reload ang lokal na mga panuntunan",
+  "diagnostics": "I-export ang pribadong ulat na walang pagkakakilanlan"
 }

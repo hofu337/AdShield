@@ -194,5 +194,7 @@
   "requirePassword": "Parolayla giriş",
   "directHint": "Parola yoksa konsola erişen herkes hizmeti yönetebilir.",
   "dnsHint": "Dinleme ve üst DNS ayar dosyası",
-  "audit": "Denetim"
+  "audit": "Denetim",
+  "reload": "Yerel kuralları yenile",
+  "diagnostics": "Anonim tanılama"
 }

@@ -194,5 +194,7 @@
   "requirePassword": "Require password",
   "directHint": "Anyone who can reach this console can manage the service without a password. Use only in a trusted environment.",
   "dnsHint": "Listener and upstream configuration file",
-  "audit": "Audit"
+  "audit": "Audit",
+  "reload": "Reload local rules",
+  "diagnostics": "Export redacted diagnostics"
 }

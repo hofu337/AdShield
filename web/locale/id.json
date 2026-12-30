@@ -194,5 +194,7 @@
   "requirePassword": "Wajibkan kata sandi",
   "directHint": "Tanpa kata sandi, siapa pun yang mengakses konsol dapat mengelola layanan.",
   "dnsHint": "Berkas pendengar dan server hulu",
-  "audit": "Audit"
+  "audit": "Audit",
+  "reload": "Muat ulang aturan lokal",
+  "diagnostics": "Diagnostik anonim"
 }

@@ -194,5 +194,7 @@
   "requirePassword": "Wachtwoord vereisen",
   "directHint": "Zonder wachtwoord kan iedereen met toegang tot de console de dienst beheren.",
   "dnsHint": "Configuratie van luisteradressen en upstream",
-  "audit": "Audit"
+  "audit": "Audit",
+  "reload": "Lokale regels herladen",
+  "diagnostics": "Geanonimiseerde diagnose"
 }

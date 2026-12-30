@@ -620,7 +620,7 @@ function settings({sys:s,stats,clients}){
       ${box('software',softwarePanel())}
       ${box('login',access)}
       ${box('system',system)}
-      ${box('maintenance',`<div class="stack"><div class="actions">${btn('backup')}${fileBtn('restore','restore','.json,application/json')}${btn('rollback')}${s.service?btn('restart','restart','danger'):''}</div><small>${t('backupHint')}</small></div>`)}
+      ${box('maintenance',`<div class="stack"><div class="actions">${btn('reload')}${btn('diagnostics')}${btn('backup')}${fileBtn('restore','restore','.json,application/json')}${btn('rollback')}${s.service?btn('restart','restart','danger'):''}</div><small>${t('backupHint')}</small></div>`)}
       ${box('wallpaper',wallForm)}
     </div></div>`
 }
@@ -851,6 +851,10 @@ async function click(action,id,el){
     case 'delete':case 'toggle':case 'update':case 'test':return itemAction(action,id)
     case 'newModel':return modelDialog(id)
     case 'clear':if(confirmAction('clear'))return mutate('clearLogs');return
+    case 'reload':
+      if(confirmAction('reload','adshield.conf · allow.txt · block.txt'))return mutate('reload',{confirm:true})
+      return
+    case 'diagnostics':return download('diagnostics.json',JSON.stringify(await api('diagnostics'),null,2))
     case 'backup':return download('backup.json',JSON.stringify(await api('backup')))
     case 'rollback':if(confirmAction('rollback',t('networkConfirm')))return mutate('rollback',{confirm:true});return
     case 'resume':return mutate('pause',{device:id==='all'?'':id,seconds:0})

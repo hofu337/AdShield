@@ -194,5 +194,7 @@
   "requirePassword": "Perlukan kata laluan",
   "directHint": "Tanpa kata laluan, semua yang boleh mengakses konsol boleh mengurus perkhidmatan.",
   "dnsHint": "Fail tetapan pendengar dan pelayan huluan",
-  "audit": "Audit"
+  "audit": "Audit",
+  "reload": "Muat semula peraturan setempat",
+  "diagnostics": "Diagnostik tanpa identiti"
 }
