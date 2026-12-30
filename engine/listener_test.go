@@ -43,3 +43,16 @@ func TestDualBindFailureClosesFirstStack(t *testing.T) {
 		t.Fatal("public bind allowed")
 	}
 }
+
+type panicWriter struct{ clientWriter }
+
+func (panicWriter) RemoteAddr() net.Addr { panic("fixture") }
+func TestDNSPanicSignalsSupervisor(t *testing.T) {
+	e := fresh(t)
+	e.ServeDNS(&panicWriter{}, nil)
+	select {
+	case <-e.ListenerLost():
+	default:
+		t.Fatal("no supervised recovery")
+	}
+}

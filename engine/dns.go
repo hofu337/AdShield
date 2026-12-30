@@ -280,6 +280,7 @@ func (e *Engine) DiagnosticQuery(filter bool, kind uint16, timeout time.Duration
 }
 
 func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
+	defer e.failListener()
 	client, err := netip.ParseAddrPort(w.RemoteAddr().String())
 	if err != nil || !local(client.Addr()) {
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeRefused))
@@ -658,4 +659,15 @@ func (p *policy) decide(n string, now int64) decision {
 		return decision{block: true, subscribed: true, hit: auto, trusted: trusted, source: source}
 	}
 	return decision{}
+}
+
+// A panic in a handler must release the listener and notify the supervisor.
+// Do not include query contents or panic arguments in the system journal.
+func (e *Engine) failListener() {
+	if recover() != nil {
+		select {
+		case e.listenerLost <- struct{}{}:
+		default:
+		}
+	}
 }

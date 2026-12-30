@@ -165,7 +165,7 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 	for {
 		select {
 		case <-a.e.ListenerLost():
-			return errors.New("DNS 监听意外退出")
+			return errors.New("DNS 监听或请求处理异常，退出并请求守护进程恢复")
 		case <-parentGone:
 			return nil
 		case err := <-done:
