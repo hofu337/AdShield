@@ -18,13 +18,14 @@ import (
 
 type object = map[string]any
 type settings struct {
-	Web      string `json:"web"`
-	DNS      string `json:"dnsAddr"`
-	Upstream string `json:"upstream"`
-	Mode     string `json:"mode"`
-	Refresh  int    `json:"refresh"`
-	Trial    string `json:"trial"`
-	Limit    int    `json:"logLimit"`
+	TrustRelay bool   `json:"-"`
+	Web        string `json:"web"`
+	DNS        string `json:"dnsAddr"`
+	Upstream   string `json:"upstream"`
+	Mode       string `json:"mode"`
+	Refresh    int    `json:"refresh"`
+	Trial      string `json:"trial"`
+	Limit      int    `json:"logLimit"`
 }
 type config struct {
 	Settings            settings

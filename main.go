@@ -56,7 +56,7 @@ func loadSettings(dir string) (settings, error) {
 		}
 		k, v, ok := strings.Cut(line, "=")
 		k = strings.TrimSpace(k)
-		if _, seen := values[k]; !ok || seen || (k != "listen" && k != "console" && k != "upstream") {
+		if _, seen := values[k]; !ok || seen || (k != "listen" && k != "console" && k != "upstream" && k != "trust_relay") {
 			return s, fmt.Errorf("adshield.conf 第 %d 行存在重复或无效配置", i+1)
 		}
 		values[k] = strings.TrimSpace(v)
@@ -68,6 +68,12 @@ func loadSettings(dir string) (settings, error) {
 		values["console"] = "loopback"
 	}
 	s = settings{DNS: endpoint(values["listen"], 5354), Web: endpoint(values["console"], 8088), Upstream: endpoint(values["upstream"], 53), Mode: "external", Refresh: 5, Limit: 1000}
+	if v, ok := values["trust_relay"]; ok {
+		if v != "true" && v != "false" {
+			return s, errors.New("trust_relay 只接受 true 或 false")
+		}
+		s.TrustRelay = v == "true"
+	}
 	if s.DNS == netguard.IPv6 {
 		s.DNS = netguard.IPv4
 	}
@@ -98,6 +104,7 @@ func loadRules(e *engine.Engine, dir string, s settings) error {
 	if err != nil {
 		return err
 	}
+	e.TrustRelay(s.TrustRelay)
 	log.Printf("本地白名单 %d 条，黑名单 %d 条", n, m)
 	if s.Upstream == "" {
 		log.Print("上游留空，仅按已加载的名单拦截，其余查询返回 SERVFAIL（NO_UPSTREAM）")
