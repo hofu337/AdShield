@@ -6,7 +6,7 @@ AdShield 是 Linux ARM64 独立 DNS 过滤服务。一个程序提供 UDP 和 TC
 
 [正式发行记录](https://github.com/hofu337/AdShield/releases) · [双栈配置与故障切换](docs/network.md) · [测试范围](docs/verification.md)
 
-本分支为 **4.0.0 候选版**。发布前请使用本地构建的归档和校验清单，跳过在线下载命令。正式发布后再使用下列 GitHub 下载地址。
+[下载 ARM64 安装包、对应源码与 SHA256SUMS](https://github.com/hofu337/AdShield/releases/tag/4.0.0)。从旧版升级前，请先备份配置，核对双栈回环监听与独立上游。
 
 ## 安装（ARM64 独立服务）
 
