@@ -647,3 +647,22 @@ func BenchmarkDNSLookup(b *testing.B) {
 		})
 	}
 }
+
+func TestZeroFalsePositivesReferenceSet(t *testing.T) {
+	names := strings.Fields(exceptionText)
+	if len(names) != len(protected) {
+		t.Fatal("invalid or duplicate built-in exceptions")
+	}
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{cachedSource(t, e, "regression", "||"+strings.Join(names, "^\n||")+"^")}
+	p.reindex()
+	for _, n := range []string{"img.alicdn.com", "static.hdslb.com", "pay.weixin.qq.com", "cashier.alipay.com", "api.bilibili.com", "v.qq.com", "www.iqiyi.com", "www.netflix.com"} {
+		if d := p.decide(n, 1); !d.protected || d.block {
+			t.Fatalf("reference set false positive on %s: %+v", n, d)
+		}
+		if !p.decide("ads."+n, 1).block {
+			t.Fatal("exception widened", n)
+		}
+	}
+}

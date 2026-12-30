@@ -122,7 +122,7 @@ func (e *Engine) editClient(r request, data json.RawMessage) (any, error) {
 
 func (p *policy) clientDecision(n string, now int64, c clientRules) decision {
 	if _, ok := slices.BinarySearch(c.Allow, n); ok {
-		return decision{scoped: true}
+		return decision{scoped: true, source: "device"}
 	}
 	d := p.decide(n, now)
 	// A global exception, including inherited and temporary allow entries,
@@ -131,7 +131,7 @@ func (p *policy) clientDecision(n string, now int64, c clientRules) decision {
 		return d
 	}
 	if _, ok := slices.BinarySearch(c.Deny, n); ok {
-		return decision{block: true, scoped: true}
+		return decision{block: true, scoped: true, source: "device"}
 	}
 	return d
 }

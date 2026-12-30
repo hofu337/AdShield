@@ -2,6 +2,7 @@ package engine
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"math/bits"
 	"strings"
 
@@ -167,3 +168,19 @@ func (p *policy) membership(n string) (evidence uint64, source string, inherited
 	}
 	return 0, "", false
 }
+
+// Exact first-party exceptions are reviewed separately from subscriptions.
+// A compromised subdomain cannot inherit the exemption.
+//
+//go:embed exceptions.txt
+var exceptionText string
+
+var protected = func() map[string]bool {
+	out := make(map[string]bool)
+	for _, name := range strings.Fields(exceptionText) {
+		if name == host(name) {
+			out[name] = true
+		}
+	}
+	return out
+}()
