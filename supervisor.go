@@ -221,8 +221,22 @@ func supervise(dir string, s settings, managed bool, u upgradeOptions, sig <-cha
 		}
 		return err
 	}
+	relay := managed && relayEnabled()
+	if relay {
+		defer switchRelay(false)
+	}
 	if err = start(); err != nil {
 		return err
+	}
+	if relay {
+		if err = child.healthy(s.Web, version); err != nil {
+			return err
+		}
+		if s.Upstream != "" {
+			switchRelay(true)
+		} else {
+			switchRelay(false)
+		}
 	}
 	current := version
 	for {
