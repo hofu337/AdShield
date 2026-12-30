@@ -185,6 +185,8 @@ func (a *app) diagnose(b []byte) (any, error) {
 				if i == 0 {
 					m, _ := a.e.DiagnosticQuery(false, dns.TypeA, 2*time.Second)
 					ok = diagnosticAddress(m, false)
+				} else if i == 1 {
+					ok = diagnosticAddress(a.e.ProbeUpstream(), false)
 				} else {
 					ok = probe(server, 2*time.Second)
 				}

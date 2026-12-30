@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -21,18 +22,25 @@ import (
 )
 
 const awa = "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/AWAvenue-Ads-Rule.txt"
-const hgz = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt"
 
 type feed struct {
-	ID                     string `json:"id"`
-	Name                   string `json:"name"`
-	URL                    string `json:"url"`
-	Enabled                bool   `json:"enabled"`
-	Count                  int    `json:"count"`
-	Updated                int64  `json:"updated"`
-	Status                 string `json:"status"`
-	ETag, Modified, Digest string `json:",omitempty"`
-	PreviousDigest         string `json:",omitempty"`
+	ID                     string  `json:"id"`
+	Name                   string  `json:"name"`
+	URL                    string  `json:"url"`
+	Enabled                bool    `json:"enabled"`
+	Count                  int     `json:"count"`
+	Updated                int64   `json:"updated"`
+	Status                 string  `json:"status"`
+	ETag, Modified, Digest string  `json:",omitempty"`
+	PreviousDigest         string  `json:",omitempty"`
+	Tier                   string  `json:"tier,omitempty"`
+	PreviousTier           string  `json:",omitempty"`
+	SHA256                 string  `json:"sha256,omitempty"`
+	CanRollback            bool    `json:"canRollback,omitempty"`
+	Duplicates             int     `json:"duplicates"`
+	ValidRules             int     `json:"validRules"`
+	DedupRate              float64 `json:"dedupRate"`
+	match                  *dnsMatcher
 	idx                    *index
 	mask                   uint64
 	content                [32]byte
@@ -43,9 +51,9 @@ func (f *feed) reset() {
 }
 func defaults() []feed {
 	return []feed{
-		{ID: "awa", Name: "AWAvenue 秋风广告规则", URL: awa, Enabled: true, Status: "idle"},
-		{ID: "hagezi", Name: "HaGeZi Multi Light", URL: hgz, Enabled: true, Status: "idle"},
-		{ID: "curated", Name: "GOODBYEADS · 专用广告域名", URL: goodDNS, Enabled: true, Status: "idle"},
+		{ID: "hagezi", Name: "HaGeZi · 自动分级", URL: hgz, Enabled: true, Status: "idle"},
+		{ID: "awa", Name: "AWAvenue 秋风广告规则", URL: awa, Status: "idle"},
+		{ID: "curated", Name: "GOODBYEADS · 专用广告域名", URL: goodDNS, Status: "idle"},
 	}
 }
 
@@ -139,9 +147,12 @@ func (e *Engine) subscriptions() any {
 		if !f.Enabled {
 			f.Status = "disabled"
 		}
+		f.SHA256 = f.Digest
+		f.CanRollback = f.PreviousDigest != "" && f.PreviousDigest != f.Digest
 		f.Modified = ""
 		f.Digest = ""
 		f.PreviousDigest = ""
+		f.PreviousTier = ""
 		f.ETag = ""
 		list = append(list, f)
 	}
@@ -169,6 +180,37 @@ func (e *Engine) subscription(r request) error {
 			return invalid
 		}
 		return nil
+	case "rollback":
+		f := &p.Feeds[i]
+		if !r.Confirm || f.PreviousDigest == "" || f.PreviousDigest == f.Digest {
+			return invalid
+		}
+		active, previous := f.Digest, f.PreviousDigest
+		currentTier, oldTier := f.Tier, f.PreviousTier
+		// The live policy is immutable. Never publish a partial recovery or
+		// reuse conditional validators belonging to the discarded generation.
+		f.reset()
+		f.Digest = previous
+		f.Tier = oldTier
+		names, err := e.readFeed(f)
+		if err != nil || (len(names) == 0 && f.match == nil) {
+			return errors.New("旧规则快照缺失或校验失败，已保留当前版本")
+		}
+		_, limit := e.limits()
+		total := 0
+		for _, other := range p.Feeds {
+			total += other.Count
+		}
+		if total > 2*limit {
+			return invalid
+		}
+		if e.cachedSnapshot(active) {
+			f.PreviousDigest = active
+			f.PreviousTier = currentTier
+		}
+		f.idx, f.mask = makeIndex(names), 1
+		f.Updated = time.Now().Unix()
+		p.Updated = f.Updated
 	case "delete":
 		p.Feeds = append(p.Feeds[:i], p.Feeds[i+1:]...)
 	case "save":
@@ -292,7 +334,11 @@ func (e *Engine) refresh() {
 				if err != nil {
 					e.progress[id] = "failed"
 					e.retries[id] = e.retries[id].failed(time.Now())
-					e.logLocked("error", "subscription "+id+" update failed")
+					if errors.Is(err, errRuleBudget) {
+						e.logLocked("error", id+" "+errRuleBudget.Error())
+					} else {
+						e.logLocked("error", "subscription "+id+" update failed")
+					}
 				} else {
 					delete(e.progress, id)
 					delete(e.retries, id)
@@ -327,23 +373,17 @@ func (e *Engine) readFeed(f *feed) ([]string, error) {
 	if err != nil || len(b) > max || fmt.Sprintf("%x", sha256.Sum256(b)) != f.Digest {
 		return nil, invalid
 	}
-	names, err := parseList(string(b), maxRows)
+	if err = e.checkBudget(len(b), min(maxRows, bytes.Count(b, []byte{'\n'})+1)); err != nil {
+		return nil, err
+	}
+	parsed, err := parseDNSList(string(b), maxRows, tierForURL(f.URL).name != "")
 	if err != nil {
 		return nil, err
 	}
-	// Hash canonical contents without materializing an extra copy of the list.
-	h := sha256.New()
-	var row [254]byte
-	for i, n := range names {
-		k := copy(row[:], n)
-		if i < len(names)-1 {
-			row[k] = '\n'
-			k++
-		}
-		h.Write(row[:k])
+	if err = f.compile(parsed); err != nil {
+		return nil, err
 	}
-	h.Sum(f.content[:0])
-	f.Count = len(names)
+	names := parsed.names
 	f.Status = "ok"
 	return names, nil
 }
@@ -358,6 +398,7 @@ func (e *Engine) loadSnapshot(f *feed) ([]string, error) {
 	fallback := *f
 	fallback.reset()
 	fallback.Digest = f.PreviousDigest
+	fallback.Tier = f.PreviousTier
 	names, err = e.readFeed(&fallback)
 	if err == nil {
 		*f = fallback // no old conditional validators, schedule an immediate refresh
@@ -390,19 +431,29 @@ func (e *Engine) download(id string) error {
 		return nil
 	}
 	f := p.Feeds[i]
+	for _, tier := range e.candidates(f) {
+		err := e.fetchTier(f, tier)
+		if !errors.Is(err, errRuleBudget) {
+			return err
+		}
+	}
+	return errRuleBudget
+}
+
+func (e *Engine) fetchTier(f feed, tier feedTier) error {
 	original := f.Digest
-	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{DialContext: subscriptionDial(f.URL), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 32768}, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if officialFeed(f.URL) || len(via) > 4 || !validFeed(f.Name, r.URL.String()) {
+	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{DialContext: subscriptionDial(tier.url), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 32768}, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if officialFeed(tier.url) || len(via) > 4 || !validFeed(f.Name, r.URL.String()) {
 			return invalid
 		}
 		return nil
 	}}
-	req, err := http.NewRequestWithContext(e.ctx, "GET", f.URL, nil)
+	req, err := http.NewRequestWithContext(e.ctx, "GET", tier.url, nil)
 	if err != nil {
 		return err
 	}
 	cached := f.idx != nil && e.cachedSnapshot(original)
-	if cached && companion(f.URL) == "" {
+	if cached && companion(f.URL) == "" && f.Tier == tier.name {
 		if f.ETag != "" {
 			req.Header.Set("If-None-Match", f.ETag)
 		}
@@ -415,6 +466,11 @@ func (e *Engine) download(id string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	return e.acceptResponse(f, tier, c, resp, cached)
+}
+
+func (e *Engine) acceptResponse(f feed, tier feedTier, c *http.Client, resp *http.Response, cached bool) error {
+	original := f.Digest
 	var normalized []byte
 	if resp.StatusCode == http.StatusOK {
 		max, maxRows := e.limits()
@@ -422,16 +478,28 @@ func (e *Engine) download(id string) error {
 		if err != nil || len(raw) > max {
 			return invalid
 		}
-		var names []string
-		if companion(f.URL) != "" {
-			names, err = pairedDomains(e.ctx, c, f.URL, raw, max, maxRows)
-		} else {
-			names, err = parseList(string(raw), maxRows)
+		if err = e.checkBudget(len(raw), min(maxRows, bytes.Count(raw, []byte{'\n'})+1)); err != nil {
+			return err
 		}
-		if err != nil || len(names)*2 < f.Count || f.URL == awa && len(names) < 100 || f.URL == hgz && len(names) < 10000 {
+		var parsed *parsedList
+		if companion(f.URL) != "" {
+			parsed, err = pairedDomains(e.ctx, c, f.URL, raw, max, maxRows)
+			if err != nil {
+				return err
+			}
+
+		} else {
+			parsed, err = parseDNSList(string(raw), maxRows, tier.name != "")
+			if err != nil {
+				return err
+			}
+		}
+		names := parsed.names
+		if (f.Tier == tier.name && len(names)*2 < f.Count) || f.URL == awa && len(names) < 100 || tier.name != "" && len(names) < tier.rows/2 {
 			return invalid
 		}
-		normalized = []byte(strings.Join(names, "\n"))
+		f.Tier = tier.name
+		normalized = []byte(parsed.canonical())
 		if len(normalized) > max {
 			return invalid
 		}
@@ -439,13 +507,19 @@ func (e *Engine) download(id string) error {
 		f.Digest = hex.EncodeToString(fingerprint[:])
 		f.ETag = resp.Header.Get("ETag")
 		f.Modified = resp.Header.Get("Last-Modified")
-		if f.idx == nil || fingerprint != f.content {
+		if f.idx == nil || f.Digest != original {
+			if err = e.checkBudget(len(normalized), len(names)+len(parsed.allow)); err != nil {
+				return err
+			}
+			f.ValidRules = 0
+			if err := f.compile(parsed); err != nil {
+				return err
+			}
 			f.idx = makeIndex(names)
 			f.mask = 1
-			f.content = fingerprint
 		}
-		f.Count = len(names)
-	} else if resp.StatusCode != http.StatusNotModified || companion(f.URL) != "" || !cached || (f.ETag == "" && f.Modified == "") {
+		f.metrics(parsed)
+	} else if resp.StatusCode != http.StatusNotModified || f.Tier != tier.name || companion(f.URL) != "" || !cached || (f.ETag == "" && f.Modified == "") {
 		return invalid
 	}
 	f.Status = "ok"
@@ -475,6 +549,7 @@ func (e *Engine) publishSnapshot(f feed, original string, cached bool, normalize
 	if normalized != nil && (!cached || original != f.Digest) {
 		if cached && original != f.Digest {
 			f.PreviousDigest = original
+			f.PreviousTier = p.Feeds[i].Tier
 		}
 		if err := writeAtomic(e.path("feed-"+f.Digest+".txt"), normalized); err != nil {
 			return err
@@ -524,6 +599,7 @@ func (p *policy) reindex() {
 	var total, retained int
 	previous := p.enabled
 	p.enabled = 0
+	p.scopedFeeds = 0
 
 	changed := false
 	for i, f := range p.Feeds {
@@ -542,6 +618,9 @@ func (p *policy) reindex() {
 			continue
 		}
 		p.enabled |= bit
+		if f.match != nil {
+			p.scopedFeeds |= bit
+		}
 		for j := 0; j < i; j++ {
 			g := p.Feeds[j]
 			if g.Enabled && g.idx != nil && g.content == f.content {
@@ -610,4 +689,16 @@ func (p *policy) refreshMembership() {
 			p.uniqueDomains++
 		}
 	}
+}
+
+// RefreshFeeds only enqueues enabled subscriptions. In-flight refreshes
+// already own their queue slot, and downloaded snapshots keep their validators.
+func (e *Engine) RefreshFeeds() int {
+	count := 0
+	for _, f := range e.live.Load().Feeds {
+		if f.Enabled && e.schedule(f.ID) {
+			count++
+		}
+	}
+	return count
 }

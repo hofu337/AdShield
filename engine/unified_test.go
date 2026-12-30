@@ -203,7 +203,7 @@ func TestSubscriptionUnionSnapshot(t *testing.T) {
 // Inspect one cache in isolation before exercising multi-source publication.
 func (e *Engine) loadFeed(f *feed) error {
 	names, err := e.readFeed(f)
-	if err == nil && len(names) > 0 {
+	if err == nil && (len(names) > 0 || f.match != nil) {
 		f.idx = makeIndex(names)
 		f.mask = 1
 	}
@@ -220,5 +220,15 @@ func TestLabelScope(t *testing.T) {
 		if !dedicatedAdHost(n) {
 			t.Fatal(n)
 		}
+	}
+}
+
+func TestSensitiveMirrorDoesNotCancelProtection(t *testing.T) {
+	e := fresh(t)
+	p := newPolicy()
+	p.Feeds = []feed{cachedSource(t, e, "one", "video.market.xiaomi.com"), cachedSource(t, e, "two", "||video.market.xiaomi.com^\n||ads.example.net^")}
+	p.reindex()
+	if p.decide("video.market.xiaomi.com", 1).block || !p.decide("cdn.ads.example.net", 1).block {
+		t.Fatal("mixed-source protection did not preserve explicit subtree scope")
 	}
 }

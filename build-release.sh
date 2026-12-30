@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 cd "$(dirname "$0")"
-version=${1:-0.3.0}
+version=${1:-4.0.0}
 [ "$#" -le 1 ] && [ "$version" = "$(sed -n 's/^const version = "\([0-9.]*\)"$/\1/p' main.go)" ] ||
     { echo '版本必须与程序一致' >&2; exit 1; }
 out="release-$version"

@@ -193,5 +193,11 @@
   "updateHint": "Selepas pengesahan, SHA-256 disemak, program disandarkan, kemas kini dipasang dan perkhidmatan dimulakan semula. Versi lama dipulihkan jika semakan gagal.",
   "requirePassword": "Perlukan kata laluan",
   "directHint": "Tanpa kata laluan, semua yang boleh mengakses konsol boleh mengurus perkhidmatan.",
-  "dnsHint": "Fail tetapan pendengar dan pelayan huluan"
+  "dnsHint": "Fail tetapan pendengar dan pelayan huluan",
+  "audit": "Audit",
+  "reload": "Muat semula peraturan setempat",
+  "diagnostics": "Diagnostik tanpa identiti",
+  "minutes": "min",
+  "bypassHint": "Satu alamat setiap baris. dnsmasq mungkin menyembunyikan peranti. Hanya IP atau MAC yang kelihatan dan dipercayai boleh dipadankan.",
+  "dedupRate": "Kadar pendua"
 }

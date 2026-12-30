@@ -221,15 +221,29 @@ func supervise(dir string, s settings, managed bool, u upgradeOptions, sig <-cha
 		}
 		return err
 	}
+	relay := managed && relayEnabled()
+	if relay {
+		defer switchRelay(false)
+	}
 	if err = start(); err != nil {
 		return err
+	}
+	if relay {
+		if err = child.healthy(s.Web, version); err != nil {
+			return err
+		}
+		if s.Upstream != "" {
+			switchRelay(true)
+		} else {
+			switchRelay(false)
+		}
 	}
 	current := version
 	for {
 		select {
 		case v := <-sig:
 			switch v {
-			case syscall.SIGHUP, syscall.SIGUSR1:
+			case syscall.SIGHUP, syscall.SIGUSR1, syscall.SIGUSR2:
 				_ = child.cmd.Process.Signal(v)
 			default:
 				return nil

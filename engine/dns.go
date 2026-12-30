@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"adshield/netguard"
 	"context"
 	"errors"
 	"fmt"
@@ -19,23 +20,42 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// Start binds one administrator-selected endpoint for both transports.
+// Start requires both loopback listeners. A partial bind closes the entire set.
 func (e *Engine) Start(listen string) error {
+	if listen != netguard.IPv4 && listen != netguard.IPv6 {
+		return invalid
+	}
+	return e.startAt(netguard.IPv4, netguard.IPv6)
+}
+func (e *Engine) startAt(endpoints ...string) error {
 	e.tx.Lock()
 	defer e.tx.Unlock()
 	p := e.live.Load()
-	if e.core && p.local == nil {
+	if e.draining.Load() || len(endpoints) == 0 || e.core && p.local == nil || len(e.servers) != 0 || e.ctx.Err() != nil {
 		return invalid
 	}
-	addr, err := netip.ParseAddrPort(listen)
-	ip := addr.Addr()
-	if err != nil || ip.Is4In6() || ip.Zone() != "" || !(ip.IsLoopback() || ip.IsPrivate()) || len(e.servers) != 0 || e.ctx.Err() != nil {
-		return invalid
+	e.required.Store(int32(len(endpoints) * 2))
+	for _, listen := range endpoints {
+		addr, err := netip.ParseAddrPort(listen)
+		if err != nil || !addr.Addr().IsLoopback() {
+			return invalid
+		}
 	}
-	if _, err := parseUpstream(p.upstream, addr); err != nil {
-		return err
+	for _, listen := range endpoints {
+		if err := e.serveAt(listen); err != nil {
+			for _, srv := range e.servers {
+				_ = srv.Shutdown()
+			}
+			e.servers = nil
+			e.listen = netip.AddrPort{}
+			return err
+		}
 	}
-	return e.serveAt(addr.String())
+	if e.routes.pool != nil {
+		e.routes.pool.Start(e.ctx)
+	}
+	e.Log("system", "DNS 回环监听已就绪")
+	return nil
 }
 
 // ListenerLost signals a supervised restart when an activated socket exits.
@@ -50,6 +70,11 @@ func (l boundedListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
 	if err != nil {
 		return nil, err
+	}
+	if tcp, ok := c.(*net.TCPConn); ok {
+		if raw, err := tcp.SyscallConn(); err == nil {
+			_ = netguard.SocketBuffers("tcp", "", raw)
+		}
 	}
 	return boundedConn{c}, nil
 }
@@ -72,7 +97,13 @@ func listenError(protocol string, err error) error {
 }
 
 func (e *Engine) serveAt(listen string) error {
-	tcp, err := net.Listen("tcp", listen)
+	lc := net.ListenConfig{Control: func(network, address string, c syscall.RawConn) error {
+		if err := netguard.SocketBuffers(network, address, c); err != nil {
+			e.Log("network", "套接字缓冲区受系统限制，使用内核允许的大小")
+		}
+		return nil
+	}}
+	tcp, err := lc.Listen(e.ctx, "tcp", listen)
 	if err != nil {
 		return listenError("TCP", err)
 	}
@@ -81,7 +112,7 @@ func (e *Engine) serveAt(listen string) error {
 		tcp.Close()
 		return err
 	}
-	udp, err := net.ListenPacket("udp", tcp.Addr().String())
+	udp, err := lc.ListenPacket(e.ctx, "udp", tcp.Addr().String())
 	if err != nil {
 		tcp.Close()
 		return listenError("UDP", err)
@@ -90,7 +121,7 @@ func (e *Engine) serveAt(listen string) error {
 		{Handler: e, Net: "udp", PacketConn: udp, UDPSize: 4096},
 		{Handler: e, Net: "tcp", Listener: boundedListener{netutil.LimitListener(tcp, cap(e.slots))}, ReadTimeout: 4 * time.Second, IdleTimeout: func() time.Duration { return 8 * time.Second }},
 	}
-	e.servers = servers
+	e.servers = append(e.servers, servers...)
 	for _, srv := range servers {
 		started := make(chan error, 2)
 		var activated atomic.Bool
@@ -107,7 +138,7 @@ func (e *Engine) serveAt(listen string) error {
 				e.Log("error", "DNS "+strings.ToUpper(srv.Net)+" 监听意外中止")
 			}
 			started <- err
-			if activated.Load() && e.ctx.Err() == nil {
+			if activated.Load() && !e.draining.Load() && e.ctx.Err() == nil {
 				select {
 				case e.listenerLost <- struct{}{}:
 				default:
@@ -120,12 +151,12 @@ func (e *Engine) serveAt(listen string) error {
 		if err = <-started; err != nil {
 			_ = udp.Close()
 			_ = tcp.Close()
-			e.servers = nil
 			return listenError(strings.ToUpper(srv.Net), err)
 		}
 	}
-	e.listen = bound
-	e.Log("system", "DNS 服务已启动，TCP 和 UDP 均已就绪")
+	if !e.listen.IsValid() {
+		e.listen = bound
+	}
 	return nil
 }
 
@@ -154,12 +185,13 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.M
 	if addr == "" {
 		return nil, "NO_UPSTREAM"
 	}
-	slot, key := e.cacheSlot(q, cacheClient, addr, tcp)
-	if slot != nil {
-		if m := slot.Load().lookup(key, q.Id, time.Now()); m != nil {
-			return m, ""
-		}
+	if k, ok := cacheKey(q, cacheClient, addr, tcp); ok {
+		return e.cache.Resolve(k, q, func(query *dns.Msg) (*dns.Msg, string) { return e.exchange(query, tcp, addr) }, func(m *dns.Msg) bool { return cacheAnswer(k, m) })
 	}
+	return e.exchange(q, tcp, addr)
+}
+
+func (e *Engine) exchange(q *dns.Msg, tcp bool, addr string) (*dns.Msg, string) {
 	// Bound repeated queries independently of which upstream is configured.
 	question := q.Question[0]
 	question.Name = strings.ToLower(question.Name)
@@ -183,55 +215,7 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.M
 	}()
 	ctx, cancel := context.WithTimeout(e.ctx, 4*time.Second)
 	defer cancel()
-	copyQ := q.Copy()
-	copyQ.Id = dns.Id()
-	// ExchangeContext applies its deadline to the dial and both socket operations.
-	// Do not let a client's EDNS size reserve up to 64 KiB per upstream query.
-	c := dns.Client{Net: "udp", Timeout: 2 * time.Second, UDPSize: 1232}
-	if tcp {
-		c.Net = "tcp"
-	} else if opt := copyQ.IsEdns0(); opt != nil {
-		opt.SetUDPSize(min(1232, max(512, opt.UDPSize())))
-	}
-	for {
-		attempt, stop := context.WithTimeout(ctx, 2*time.Second)
-		m, _, err := c.ExchangeContext(attempt, copyQ, addr)
-		stop()
-		if err != nil {
-			var netErr net.Error
-			if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
-				return nil, "TIMEOUT"
-			}
-			return nil, "TRANSPORT"
-		}
-		if m == nil || !m.Response || m.Opcode != dns.OpcodeQuery || m.Id != copyQ.Id || len(m.Question) != 1 {
-			return nil, "INVALID_REPLY"
-		}
-		a, b := q.Question[0], m.Question[0]
-		if a.Qtype != b.Qtype || a.Qclass != b.Qclass || !strings.EqualFold(a.Name, b.Name) {
-			return nil, "INVALID_REPLY"
-		}
-		if m.Truncated && c.Net == "udp" {
-			c.Net = "tcp"
-			continue
-		}
-		m.Id = q.Id
-		switch m.Rcode {
-		case dns.RcodeRefused:
-			return m, "REFUSED"
-		case dns.RcodeServerFailure:
-			return m, "SERVFAIL"
-		case dns.RcodeSuccess, dns.RcodeNameError:
-		default:
-			return m, "UPSTREAM_ERROR"
-		}
-		if slot != nil {
-			if entry := cacheAnswer(key, m); entry != nil {
-				slot.Store(entry)
-			}
-		}
-		return m, ""
-	}
+	return e.route(ctx, addr, q, tcp)
 }
 
 // One local self-test at a time. The source socket, transaction and question
@@ -253,7 +237,11 @@ func (e *Engine) DiagnosticQuery(filter bool, kind uint16, timeout time.Duration
 	e.probeMu.Lock()
 	defer e.probeMu.Unlock()
 	c := dns.Client{Timeout: timeout}
-	conn, err := c.Dial(e.servers[0].PacketConn.LocalAddr().String())
+	server := e.servers[0]
+	if kind == dns.TypeAAAA && len(e.servers) == 4 {
+		server = e.servers[2]
+	}
+	conn, err := c.Dial(server.PacketConn.LocalAddr().String())
 	if err != nil {
 		return nil, false
 	}
@@ -292,6 +280,7 @@ func (e *Engine) DiagnosticQuery(filter bool, kind uint16, timeout time.Duration
 }
 
 func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
+	defer e.failListener()
 	client, err := netip.ParseAddrPort(w.RemoteAddr().String())
 	if err != nil || !local(client.Addr()) {
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeRefused))
@@ -302,7 +291,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		return
 	}
 	name := host(q.Question[0].Name)
-	ip := client.Addr().Unmap().String()
+	q, ip, mac := relayIdentity(q, client.Addr(), e.trustRelay.Load())
 	now := time.Now()
 	tcp := w.RemoteAddr().Network() == "tcp"
 	diagnostic := e.probe.Load()
@@ -319,8 +308,8 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		}
 		return
 	}
-	filtered := e.filterClient(ip, client.Addr().IsLoopback(), now.Unix())
 	p := e.live.Load()
+	filtered := !p.Bypass.contains(ip, mac) && !netguard.Local(q.Question[0].Name, q.Question[0].Qtype == dns.TypePTR) && e.filterClient(ip, client.Addr().IsLoopback() && ip == client.Addr().Unmap().String(), now.Unix())
 	result := decision{}
 	if name != "" && filtered {
 		result = p.clientDecision(name, now.Unix(), p.Clients[ip])
@@ -331,7 +320,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		reply = blocked(q)
 	} else {
 		cacheClient := ip
-		if diagnostic != nil || name == "" {
+		if diagnostic != nil || name == "" || !filtered {
 			cacheClient = ""
 		}
 		reply, failure = e.forward(q, tcp, cacheClient, p.upstream)
@@ -530,10 +519,12 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decis
 		if !d.block && (d.scoped || d.hit != "") {
 			return d
 		}
-		if d.protected || sensitive(n) {
+		if d.protected || (!d.block && sensitive(n) && p.scopedFeeds == 0) {
 			return decision{}
 		}
-		if i > 0 && d.block && (!d.subscribed || d.trusted) {
+		// A single configured source suffices to block a reachable hop.
+		// The stricter trust threshold still governs automatic learning.
+		if i > 0 && d.block {
 			match = d
 			match.alias = n
 		}
@@ -542,6 +533,7 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decis
 }
 
 type decision struct {
+	source     string
 	scoped     bool
 	alias      string
 	block      bool
@@ -549,23 +541,6 @@ type decision struct {
 	protected  bool
 	subscribed bool
 	trusted    bool
-}
-
-// Exact, reviewable first-party endpoints for secure login, payments,
-// updates, challenge and connectivity checks. No wildcard auto-allow.
-var protected = map[string]bool{
-	"accounts.google.com": true, "login.microsoftonline.com": true, "login.live.com": true,
-	"appleid.apple.com": true, "account.apple.com": true, "idmsa.apple.com": true,
-	"challenges.cloudflare.com": true, "www.recaptcha.net": true, "captcha.gtimg.com": true,
-	"passport.bilibili.com": true, "passport.baidu.com": true, "login.taobao.com": true,
-	"passport.jd.com": true, "open.weixin.qq.com": true, "login.weixin.qq.com": true,
-	"auth.openai.com": true,
-	"open.alipay.com": true, "cashier.alipay.com": true, "pay.weixin.qq.com": true, "www.paypal.com": true,
-	"download.windowsupdate.com": true, "update.microsoft.com": true, "swscan.apple.com": true,
-	"downloads.openwrt.org": true, "github.com": true, "raw.githubusercontent.com": true,
-	"captive.apple.com": true, "www.msftconnecttest.com": true, "connectivitycheck.gstatic.com": true,
-	"www.apple.com": true, "www.microsoft.com": true, "www.baidu.com": true, "www.google.com": true,
-	"www.youtube.com": true, "www.bilibili.com": true, "www.taobao.com": true, "www.jd.com": true,
 }
 
 func sensitive(n string) bool {
@@ -641,12 +616,12 @@ func (p *policy) decide(n string, now int64) decision {
 		if p.local != nil {
 			mask := p.local.lookup(key, fnv40(key))
 			if mask&localAllow != 0 {
-				return decision{hit: "local allow"}
+				return decision{hit: "local allow", source: "local"}
 			}
 			localDeny = localDeny || mask&localBlock != 0
 		}
 		if r, ok := p.White[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
-			return decision{hit: r.Batch + " " + key}
+			return decision{hit: r.Batch + " " + key, source: r.Source}
 		}
 		if r, ok := p.Black[key]; ok && r.Enabled && (r.Expires == 0 || r.Expires > now) && (key == n || r.Subdomains) {
 			if r.Source == "manual" && manual.Domain == "" {
@@ -657,26 +632,42 @@ func (p *policy) decide(n string, now int64) decision {
 		}
 		_, key, _ = strings.Cut(key, ".")
 	}
+	if protected[n] {
+		return decision{protected: true, source: "builtin"}
+	}
+	if id := p.exception(n); id != "" {
+		return decision{hit: "@@ " + id, source: id}
+	}
 	if manual.Domain != "" {
-		return decision{block: true, hit: manual.Batch + " " + manual.Domain}
+		return decision{block: true, hit: manual.Batch + " " + manual.Domain, source: "manual"}
 	}
 	if localDeny {
-		return decision{block: true, hit: "local block"}
+		return decision{block: true, hit: "local block", source: "local"}
 	}
-	if protected[n] {
-		return decision{protected: true}
-	}
-	if sensitive(n) {
-		return decision{}
-	}
-	evidence := p.unified.lookup(n, fnv40(n))
-	mask := evidence & p.enabled
-	if mask != 0 {
-		trusted := p.trustedEvidence(n, evidence)
+
+	evidence, source, inherited := p.membership(n)
+	if evidence != 0 {
+		// Protect an exact sensitive hostname even when mirrored in another
+		// format. A descendant of an explicit advertising subtree still matches.
+		if sensitive(n) && !inherited {
+			return decision{}
+		}
+		trusted := !inherited && !sensitive(n) && p.trustedEvidence(n, evidence)
 		if !trusted {
 			auto = ""
 		}
-		return decision{block: true, subscribed: true, hit: auto, trusted: trusted}
+		return decision{block: true, subscribed: true, hit: auto, trusted: trusted, source: source}
 	}
 	return decision{}
+}
+
+// A panic in a handler must release the listener and notify the supervisor.
+// Do not include query contents or panic arguments in the system journal.
+func (e *Engine) failListener() {
+	if recover() != nil {
+		select {
+		case e.listenerLost <- struct{}{}:
+		default:
+		}
+	}
 }

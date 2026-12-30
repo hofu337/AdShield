@@ -2,9 +2,11 @@
 
 AdShield 是 Linux ARM64 独立 DNS 过滤服务。一个程序提供 UDP 和 TCP 查询处理、IPv4 与 IPv6 记录过滤、本地黑白名单、规则订阅、设备例外、智能观察和网页控制台。
 
-**只有发到 AdShield 的 DNS 查询才会被过滤。** 安装、启动、升级和卸载均不修改固件、内核、系统默认 DNS、防火墙、网关或 `dnsmasq`，也不替你启停其他插件。默认只在本机监听，默认上游留空。请先配置并测试上游，再让需要过滤的客户端使用该服务。
+**只有发到 AdShield 的 DNS 查询才会被过滤。** 默认安装、启动、升级和卸载均不修改固件、内核、系统默认 DNS、防火墙、网关或 `dnsmasq`。仅当管理员手工启用专用故障切换时，监督进程才会切换专用列表并通知匹配的解析器。默认只在本机监听，默认上游留空。请先配置并测试上游，再让需要过滤的客户端使用该服务。
 
-[下载 0.3.0](https://github.com/hofu337/AdShield/releases/tag/0.3.0) · [发行记录](https://github.com/hofu337/AdShield/releases) · [测试范围](docs/verification.md)
+[正式发行记录](https://github.com/hofu337/AdShield/releases) · [双栈配置与故障切换](docs/network.md) · [测试范围](docs/verification.md)
+
+[下载 ARM64 安装包、对应源码与 SHA256SUMS](https://github.com/hofu337/AdShield/releases/tag/4.0.0)。从旧版升级前，请先备份配置，核对双栈回环监听与独立上游。
 
 ## 安装（ARM64 独立服务）
 
@@ -12,12 +14,12 @@ AdShield 是 Linux ARM64 独立 DNS 过滤服务。一个程序提供 UDP 和 TC
 
 ### 独立目录运行
 
-使用具备该目录写权限的普通账号，从官方 Releases 获取 [ARM64 归档](https://github.com/hofu337/AdShield/releases/download/0.3.0/adshield-0.3.0-linux-arm64.tar.gz) 与 [SHA256SUMS](https://github.com/hofu337/AdShield/releases/download/0.3.0/SHA256SUMS)。以下命令仅校验所选附件，任一步失败都会停止。
+使用具备该目录写权限的普通账号，从官方 Releases 获取 ARM64 归档与同版 `SHA256SUMS`。以下命令仅校验所选附件，任一步失败都会停止。
 
 ```sh
 set -eu
-url=https://github.com/hofu337/AdShield/releases/download/0.3.0
-pkg=adshield-0.3.0-linux-arm64.tar.gz
+url=https://github.com/hofu337/AdShield/releases/download/4.0.0
+pkg=adshield-4.0.0-linux-arm64.tar.gz
 wget -O "$pkg" "$url/$pkg"
 wget -O SHA256SUMS "$url/SHA256SUMS"
 awk -v name="$pkg" '$2==name {print; n++} END {if(n!=1) exit 1}' SHA256SUMS > selected.sha256
@@ -34,13 +36,33 @@ cd AdShield
 
 **免密模式下，能访问控制台的人都能管理服务。** 在「系统设置 → 登录」启用密码登录，设置新密码后用 `root` 和新密码重新登录。关闭密码登录需要验证当前密码。管理账号独立于系统账号。控制台使用 HTTP，请勿直接暴露到公网。
 
-### OpenWrt 兼容的 procd 服务
+### OpenWrt 与 iStoreOS 命令行安装
 
-在具有 `procd`、`ubus` 和 `jsonfilter` 的 ARM64 系统上，将 [独立安装包](https://github.com/hofu337/AdShield/releases/download/0.3.0/AdShield-0.3.0-linux-arm64.run) 与同版 `SHA256SUMS` 下载到同一目录，以管理员身份执行。安装器仅管理自身服务，已有其他安装或冲突时停止。
+需要 Linux ARM64、procd、ubus、jsonfilter、tar、sha256sum 和可信 CA。依赖齐全时无需包管理器。使用 opkg 的固件可运行 `opkg update`，再按需运行 `opkg install ca-bundle curl` 或 `opkg install ca-bundle wget-ssl`。其他固件使用配套软件源。不要关闭证书校验。
+
+下面的在线下载步骤仅适用于已发布版本。在可信环境核对发行页和摘要，进入同一终端执行下一节校验。
 
 ```sh
 set -eu
-pkg=AdShield-0.3.0-linux-arm64.run
+cd /tmp
+url=https://github.com/hofu337/AdShield/releases/download/4.0.0
+for f in AdShield-4.0.0-linux-arm64.run SHA256SUMS; do
+    if command -v curl >/dev/null; then
+        curl -q -fL --proto '=https' --proto-redir '=https' -o "$f" "$url/$f"
+    else
+        wget -O "$f" "$url/$f"
+    fi
+done
+```
+
+### 手动上传与安装
+
+在具有 `procd`、`ubus` 和 `jsonfilter` 的 ARM64 系统上，将 独立安装包 与同版 `SHA256SUMS` 上传到 `/tmp`，以管理员身份执行。安装器仅管理自身服务，已有其他安装或冲突时停止。
+
+```sh
+set -eu
+cd /tmp
+pkg=AdShield-4.0.0-linux-arm64.run
 awk -v name="$pkg" '$2==name {print; n++} END {if(n!=1) exit 1}' SHA256SUMS > selected.sha256
 sha256sum -c selected.sha256
 sh "$pkg" check
@@ -59,9 +81,10 @@ adshield -console
 listen=loopback
 console=loopback
 upstream=
+trust_relay=false
 ```
 
-- `listen` 和 `console` 可分别填写回环或私网 IP。可用 `IP:端口` 或 `[IPv6]:端口` 指定完整端点。更改监听后只重启 AdShield。遇到占用提示时检查现有代理、过滤服务和本机地址。
+- `listen=loopback` 固定启用双栈回环。旧配置如绑定局域网或自定义 DNS 端点，升级前请手工迁移，预检不通过时不会自动接管。控制台仍可独立指定私网地址。需要外部设备使用过滤，请按[手动接入指南](docs/network.md)配置可信转发器。
 - `upstream` 由管理员填写可信 DNS 的 IP 或完整端点，不能直接或间接指回 AdShield。留空时仍可拦截，其他请求包括白名单域名会返回 `SERVFAIL`，记录 `NO_UPSTREAM`。
 - `allow.txt` 和 `block.txt` 每行一个域名，支持 hosts 格式和 `||example.org^`，子域一并匹配。两份文件都要有有效规则。白名单优先。先在同目录完成编辑和校验，保持原属主与读写权限，再原子替换。控制台维护的规则和订阅另存于 `state`。
 - 归档可用 `./adshield -data ./config -health` 检查服务。向监督进程发送 `HUP` 重载上游和名单，发送 `USR1` 输出计数。托管服务可执行以下命令。
@@ -75,6 +98,20 @@ logread -e adshield | tail -10
 使用允许自定义目标的 DNS 客户端向 **AdShield 实际监听地址** 查询 `ads.example.com`。默认示例名单应使 A 返回 `0.0.0.0`、AAAA 返回 `::`。填入有效上游后再查询 `example.org`，核对控制台的请求数和拦截数。内置检测探针不计入真实业务查询。
 
 请求数为零时先核对客户端目标、缓存、加密 DNS 和代理分流。`TIMEOUT` 表示上游未按时回应，`REFUSED` 表示对方拒绝，`SERVFAIL` 表示解析失败。先查运行日志，再对照上游可用性和名单。DNS 无法可靠分离同域名的广告与正文。
+
+## 规则、缓存与维护
+
+全新安装只启用 HaGeZi。按照可用预算选择 Pro、Multi 或 Lite，内存紧张时保留已有快照。旧配置延续已选来源。国内源和自定义源分别管理，默认关闭。依次检查全局白名单、内置精确保护与 `@@` 例外、手动黑名单、启用的订阅。未命中时放行。订阅的普通主机行按来源语义处理，明确的 `||` 子树和 HaGeZi 通配清单匹配子域。保留原有敏感域名保护。40 位哈希筛选后复核完整域名，使用 AdGuard urlfilter 验证后缀和例外。CNAME 仅沿响应里可达的链检查，原始请求与命中跳点在日志中分列。
+
+合并同键回源请求。正缓存最多 131072 项，过期后最多 30 秒内可返回零 TTL 并异步刷新。NXDOMAIN 单独存放，最多 65536 项，不返回过期响应。本地拦截不会写入负缓存。正负缓存均按需分配。每次使用缓存仍执行当前裁决。内存治理按服务预算的七成和八成五分级回收，间隔至少一分钟。
+
+规则页提供 SHA-256、去重率与上一份快照回滚。后台已定期检查。需要自定 Cron 时，从同一已校验的独立归档提取 `update/adshield-cron-update.sh`，复制到管理员拥有的 `/usr/sbin/adshield-cron-update`，设为仅管理员可执行。把下行加入管理员 Crontab，避免重复配置。
+
+```cron
+19 4 * * * /usr/sbin/adshield-cron-update
+```
+
+服务复用 ETag 与 Last-Modified，仅更新启用的订阅，组合清单会同时检查两份内容。更新失败保留已校验版本。Cron 不安装软件。旧安装若只换了二进制，旧启动脚本不支持该命令，请使用内置定时更新。日志中的常规查询保留在内存，审计和服务事件写入 `state/dns/events.log`，达到 50 MiB 时轮转压缩，归档保留七天。诊断导出仅含汇总数据。控制台写请求使用同源校验、会话防伪令牌与 `X-Requested-With: XMLHttpRequest`。登录前尚无会话，仍须携带该请求头。
 
 ## 升级（保留配置与黑白名单）
 
@@ -105,12 +142,16 @@ adshield -service -upgrade "$NEXT" \
 exit "$rc"
 ```
 
+### 备份与回滚演练
+
+在测试机上停止服务，执行 `umask 077`，用 `tar -czf "/root/adshield-$(date +%Y%m%d-%H%M%S).bak" /etc/adshield /usr/sbin/adshield /etc/init.d/adshield` 保存私有副本并拷到受控位置。先用追加无效字节的副本验证摘要拒绝，再在隔离机用启动失败的测试归档验证自动恢复。核对 `adshield -version`、`adshield -health` 和两份名单的摘要。演练时不要动正在提供解析的实例。升级时若旧配置指回本机，须先改为独立上游。
+
 ## 卸载与旧版清理
 
-先让使用该服务的客户端切换至可用解析器。独立目录运行时停止进程，核实退出后移除自行创建的启动项。备份 `config` 后只清理本次解压的独立目录。托管服务请用安装包卸载。
+先按接入指南恢复解析路径。若手工添加过 Cron，先移除该条目和对应脚本。独立目录运行时停止进程，核实退出后移除自行创建的启动项。备份 `config` 后只清理本次解压的独立目录。托管服务请用安装包卸载。
 
 ```sh
-sh ./AdShield-0.3.0-linux-arm64.run uninstall
+sh ./AdShield-4.0.0-linux-arm64.run uninstall
 ```
 
 卸载会停止服务、禁用自启动并移除匹配的程序与启动脚本，保留配置、黑白名单和服务账号。历史备份可能包含密钥。先核对目录、版本、大小和保留需求，确认后再逐项清理。请勿递归删除系统配置目录。
@@ -123,6 +164,8 @@ sh ./AdShield-0.3.0-linux-arm64.run uninstall
 
 ## 构建与许可
 
-使用 `go.mod` 指定的 Go 工具链、Python 3 和 Node.js，在项目根目录执行 `go test -race ./...`、`node --test web/_test.mjs` 和 `./build-release.sh 0.3.0`。发布目录为 `release-0.3.0/`，两个包共用同一个静态 ARM64 程序。脚本只清理自己的临时目录，其他版本文件须先核对再删除。
+使用 `go.mod` 指定的 Go 工具链、Python 3 和 Node.js，在项目根目录执行 `go test -race ./...`、`node --test web/_test.mjs` 和 `./build-release.sh 4.0.0`。发布目录为 `release-4.0.0/`，两个包共用同一个静态 ARM64 程序。脚本只清理自己的临时目录，其他版本文件须先核对再删除。
 
-[MIT 许可](LICENSE) · [第三方许可](licenses/) · [上游 esp32-c3-adblock](https://github.com/M-Abozaid/esp32-c3-adblock) · [原始版权声明](engine/LICENSE.esp32-c3-adblock)
+包含 urlfilter 的组合程序按 [GPL 第三版](licenses/urlfilter@v0.23.4.txt) 分发。分发二进制时须同步提供对应源码及构建依赖。见[组件声明](licenses/NOTICE.txt)。
+
+[原有 MIT 许可](LICENSE) · [第三方许可](licenses/) · [上游 esp32-c3-adblock](https://github.com/M-Abozaid/esp32-c3-adblock) · [原始版权声明](engine/LICENSE.esp32-c3-adblock)

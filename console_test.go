@@ -4,6 +4,7 @@ import (
 	"adshield/engine"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 
 func fixture(t *testing.T) *app {
 	t.Helper()
-	s := settings{Web: "127.0.0.1:8088", DNS: "127.0.0.1:5354", Upstream: "127.0.0.1:53", Mode: "external", Refresh: 5, Limit: 1000}
+	s := settings{Web: "127.0.0.1:8088", DNS: "127.0.0.1:5354", Upstream: "192.0.2.15:53", Mode: "external", Refresh: 5, Limit: 1000}
 	a, err := newApp(t.TempDir(), s, true)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +41,7 @@ func post(a *app, op string, b any, cookie, csrf string, mods ...func(*http.Requ
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", "http://"+a.actual.Web)
 	r.Header.Set("X-CSRF", csrf)
+	r.Header.Set("X-Requested-With", "XMLHttpRequest")
 	if cookie != "" {
 		r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
 	}
@@ -130,17 +132,22 @@ func TestConfirmedUpdate(t *testing.T) {
 	if err != nil || !cfg.cfg.DisableUpdateChecks {
 		t.Fatal("setting not saved")
 	}
-	a.software.info.Latest = "0.3.1"
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		t.Fatal(err)
+	}
+	next := fmt.Sprintf("%d.%d.%d", major, minor, patch+1)
+	a.software.info.Latest = next
 	a.software.info.Available = true
 	n := 0
 	a.software.request = func(tag string) error { n++; return nil }
-	call(object{"action": "install", "version": "0.3.1"}, 400)
-	call(object{"action": "install", "version": "0.3.2", "confirm": true}, 400)
+	call(object{"action": "install", "version": next}, 400)
+	call(object{"action": "install", "version": version, "confirm": true}, 400)
 	if n != 0 {
 		t.Fatal("unexpected install")
 	}
 	for _, code := range []int{200, 409} {
-		call(object{"action": "install", "version": "0.3.1", "confirm": true}, code)
+		call(object{"action": "install", "version": next, "confirm": true}, code)
 	}
 	if n != 1 {
 		t.Fatal("duplicate install")

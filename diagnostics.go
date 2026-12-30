@@ -2,6 +2,7 @@ package main
 
 import (
 	"adshield/engine"
+	"adshield/netguard"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -485,6 +486,10 @@ func (a *app) testFamily(report *familyReport, kind uint16) {
 }
 
 func (a *app) measureFamily(report *familyReport, kind uint16, resolver string) {
+	target := netguard.IPv4
+	if kind == dns.TypeAAAA {
+		target = netguard.IPv6
+	}
 	if !report.Enabled {
 		return
 	}
@@ -500,13 +505,13 @@ func (a *app) measureFamily(report *familyReport, kind uint16, resolver string) 
 	msg, blocked := a.e.DiagnosticQuery(true, kind, 1500*time.Millisecond)
 	if blocked && diagnosticAddress(msg, true) {
 		report.Filter = "verified"
-		report.FilterVia = a.actual.DNS
+		report.FilterVia = target
 		report.FilterDomain = strings.TrimSuffix(msg.Question[0].Name, ".")
 	}
 	if resolver != "" {
 		start := time.Now()
 		var normal *dns.Msg
-		if resolver == a.actual.DNS {
+		if resolver == target {
 			normal, _ = a.e.DiagnosticQuery(false, kind, 1500*time.Millisecond)
 		} else {
 			normal = diagnosticLookup(resolver, "example.com.", kind)
@@ -515,7 +520,7 @@ func (a *app) measureFamily(report *familyReport, kind uint16, resolver string) 
 			ms := math.Round(float64(time.Since(start))/10000) / 100
 			report.DNSMs = &ms
 		}
-		if report.Filter == "verified" && resolver != a.actual.DNS {
+		if report.Filter == "verified" && resolver != target {
 			// Only the built-in public test domain is sent to the system
 			// resolver. A difference is a warning, not proof about a client.
 			if diagnosticAddress(diagnosticLookup(resolver, msg.Question[0].Name, kind), false) {

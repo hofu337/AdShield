@@ -2,6 +2,7 @@ package main
 
 import (
 	"adshield/engine"
+	"adshield/netguard"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -140,12 +141,9 @@ func diagnosticFixture(t *testing.T, ip string) (*app, string) {
 	<-start
 	t.Cleanup(func() { _ = srv.Shutdown() })
 	a.e.SetUpstream(pc.LocalAddr().String())
-	listener, err := net.Listen("tcp", host)
-	if err != nil {
-		t.Fatal(err)
+	if ip == "::1" {
+		a.actual.DNS = netguard.IPv6
 	}
-	a.actual.DNS = listener.Addr().String()
-	listener.Close()
 	if err := a.e.Start(a.actual.DNS); err != nil {
 		t.Fatal(err)
 	}
@@ -164,14 +162,18 @@ func TestDiagnosticRealListeners(t *testing.T) {
 			rule("black")
 			before := a.e.Backup()
 			for _, kind := range []uint16{dns.TypeA, dns.TypeAAAA} {
+				target := netguard.IPv4
+				if kind == dns.TypeAAAA {
+					target = netguard.IPv6
+				}
 				report := familyReport{Enabled: true, Filter: "unverified", Bypass: "unknown"}
 				a.measureFamily(&report, kind, ref)
-				if report.Filter != "verified" || report.FilterVia != a.actual.DNS || report.Bypass != "possible" || report.DNSMs == nil || report.Loss != nil {
+				if report.Filter != "verified" || report.FilterVia != target || report.Bypass != "possible" || report.DNSMs == nil || report.Loss != nil {
 					t.Fatal(report)
 				}
 				t.Logf("%s via %s, %.2f ms DNS, independent resolver mismatch observed", dns.TypeToString[kind], ip, *report.DNSMs)
 				report = familyReport{Enabled: true, Filter: "unverified", Bypass: "unknown"}
-				a.measureFamily(&report, kind, a.actual.DNS)
+				a.measureFamily(&report, kind, target)
 				if report.Filter != "verified" || report.Bypass != "unknown" || report.DNSMs == nil {
 					t.Fatal(report)
 				}

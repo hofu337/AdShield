@@ -193,5 +193,11 @@
   "updateHint": "Kapag kinumpirma, susuriin ang SHA-256, iba-back up ang programa, at saka i-install at ire-restart ang serbisyo. Ibabalik ang lumang bersyon kung mabigo ang pagsusuri.",
   "requirePassword": "Humingi ng password",
   "directHint": "Kung walang password, kayang pamahalaan ng sinumang may access sa console ang serbisyo.",
-  "dnsHint": "File ng configuration ng mga address at DNS"
+  "dnsHint": "File ng configuration ng mga address at DNS",
+  "audit": "Audit",
+  "reload": "I-reload ang lokal na mga panuntunan",
+  "diagnostics": "I-export ang pribadong ulat na walang pagkakakilanlan",
+  "minutes": "min",
+  "bypassHint": "Isang address bawat linya. Maaaring itago ng dnsmasq ang device. Kailangang nakikita at pinagkakatiwalaan ang IP o MAC.",
+  "dedupRate": "Bahagi ng mga duplikado"
 }

@@ -193,5 +193,11 @@
   "updateHint": "确认后将校验 SHA-256、备份程序与配置，再安装并重启 AdShield。健康检查失败时自动回滚。",
   "requirePassword": "密码登录",
   "directHint": "免密直连允许任何能访问控制台的人管理服务。仅在受信环境使用。",
-  "dnsHint": "监听与上游配置文件"
+  "dnsHint": "监听与上游配置文件",
+  "audit": "操作审计",
+  "reload": "重载本地规则",
+  "diagnostics": "导出脱敏诊断包",
+  "minutes": "分钟",
+  "bypassHint": "每行填写一个私网 IP 或 MAC 地址，合计最多 512 项。经 dnsmasq 转发时，通常只能看到转发器。只有能可靠识别原设备的地址时才会跳过过滤。",
+  "dedupRate": "去重率"
 }

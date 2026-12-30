@@ -19,9 +19,11 @@ import (
 	"time"
 
 	"adshield/engine"
+	"adshield/netguard"
+	"adshield/upstream"
 )
 
-const version = "0.3.0"
+const version = "4.0.0"
 
 func endpoint(v string, port uint16) string {
 	if v == "loopback" {
@@ -55,7 +57,7 @@ func loadSettings(dir string) (settings, error) {
 		}
 		k, v, ok := strings.Cut(line, "=")
 		k = strings.TrimSpace(k)
-		if _, seen := values[k]; !ok || seen || (k != "listen" && k != "console" && k != "upstream") {
+		if _, seen := values[k]; !ok || seen || (k != "listen" && k != "console" && k != "upstream" && k != "trust_relay") {
 			return s, fmt.Errorf("adshield.conf 第 %d 行存在重复或无效配置", i+1)
 		}
 		values[k] = strings.TrimSpace(v)
@@ -67,6 +69,23 @@ func loadSettings(dir string) (settings, error) {
 		values["console"] = "loopback"
 	}
 	s = settings{DNS: endpoint(values["listen"], 5354), Web: endpoint(values["console"], 8088), Upstream: endpoint(values["upstream"], 53), Mode: "external", Refresh: 5, Limit: 1000}
+	if v, ok := values["trust_relay"]; ok {
+		if v != "true" && v != "false" {
+			return s, errors.New("trust_relay 只接受 true 或 false")
+		}
+		s.TrustRelay = v == "true"
+	}
+	if s.DNS == netguard.IPv6 {
+		s.DNS = netguard.IPv4
+	}
+	if s.DNS != netguard.IPv4 {
+		return s, errors.New("DNS 只接受双栈回环监听，请手动将 listen 改为 loopback")
+	}
+	if s.Upstream != "" {
+		if err = upstream.Validate(s.Upstream, netguard.ValidateUpstream); err != nil {
+			return s, err
+		}
+	}
 	if !s.valid() {
 		return s, errors.New("请核对地址，监听须用回环或私网地址，控制台、DNS 与上游不能互相指向")
 	}
@@ -76,7 +95,7 @@ func preflight(s settings) error {
 	if !available("tcp", s.Web) {
 		return errors.New("控制台监听地址不可用或已被占用，请调整 console 或停用冲突服务")
 	}
-	if !available("tcp", s.DNS) || !available("udp", s.DNS) {
+	if !available("tcp", s.DNS) || !available("udp", s.DNS) || !available("udp", netguard.IPv6) || !available("tcp", netguard.IPv6) {
 		return errors.New("DNS 监听地址不可用或已被占用，请检查代理或去广告插件，避免同时监听")
 	}
 	return nil
@@ -86,6 +105,7 @@ func loadRules(e *engine.Engine, dir string, s settings) error {
 	if err != nil {
 		return err
 	}
+	e.TrustRelay(s.TrustRelay)
 	log.Printf("本地白名单 %d 条，黑名单 %d 条", n, m)
 	if s.Upstream == "" {
 		log.Print("上游留空，仅按已加载的名单拦截，其余查询返回 SERVFAIL（NO_UPSTREAM）")
@@ -145,7 +165,7 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 	for {
 		select {
 		case <-a.e.ListenerLost():
-			return errors.New("DNS 监听意外退出")
+			return errors.New("DNS 监听或请求处理异常，退出并请求守护进程恢复")
 		case <-parentGone:
 			return nil
 		case err := <-done:
@@ -158,20 +178,14 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 		case v := <-sig:
 			switch v {
 			case syscall.SIGHUP:
-				next, err := loadSettings(dir)
-				if err == nil && (next.Web != s.Web || next.DNS != s.DNS) {
-					err = errors.New("监听地址变化需要重启 AdShield")
-				}
-				if err == nil {
-					err = loadRules(a.e, dir, next)
-				}
-				if err != nil {
+				a.e.Log("audit", "signal reload_rules")
+				if err := a.reloadLocal(); err != nil {
 					log.Printf("重载失败，保留原配置和名单。%v", err)
-				} else {
-					a.mu.Lock()
-					a.cfg.Settings.Upstream = next.Upstream
-					a.mu.Unlock()
 				}
+			case syscall.SIGUSR2:
+				queued := a.e.RefreshFeeds()
+				a.e.Log("audit", "cron refresh_rules")
+				log.Printf("按条件检查订阅，已排队 %d 项", queued)
 			case syscall.SIGUSR1:
 				data, _ := json.Marshal(a.e.DNSStats())
 				log.Printf("DNS %s", data)
@@ -242,7 +256,7 @@ func run() error {
 		return nil
 	}
 	sig := make(chan os.Signal, 8)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGUSR1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGUSR1, syscall.SIGUSR2)
 	defer signal.Stop(sig)
 	if *worker {
 		return serve(path, s, sig)

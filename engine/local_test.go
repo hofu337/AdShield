@@ -56,7 +56,7 @@ func TestLocalFailClosed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "policy.json"), []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewCore(dir, "127.0.0.1:53")
+	e, err := NewCore(dir, "192.0.2.15:53")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestLocalFailClosed(t *testing.T) {
 	if _, _, err := e.ReloadLocalRules(dir); err == nil || e.live.Load().Auto || len(e.live.Load().Feeds) != 0 {
 		t.Fatal("standalone core needs explicit rules, no observers or feeds")
 	}
-	if err = e.Start("127.0.0.1:0"); err != invalid {
+	if err = e.startAt("127.0.0.1:0"); err != invalid {
 		t.Fatal("missing local files must prevent listening", err)
 	}
 	installLocal(t, e, dir, "good.test", "blocked.test")

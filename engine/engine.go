@@ -3,6 +3,9 @@
 package engine
 
 import (
+	"adshield/cache"
+	"adshield/netguard"
+	"adshield/upstream"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -25,13 +28,18 @@ import (
 var invalid = errors.New("invalid")
 
 type Engine struct {
+	journal      *journal
+	draining     atomic.Bool
+	routes       routes
+	trustRelay   atomic.Bool
 	dir          string
 	ctx          context.Context
 	cancel       context.CancelFunc
 	wg           sync.WaitGroup
 	stop         sync.Once
 	servers      []*dns.Server
-	cache        dnsCache
+	cache        *cache.Cache
+	required     atomic.Int32
 	serving      atomic.Int32
 	listenerLost chan struct{}
 	probeMu      sync.Mutex
@@ -45,6 +53,7 @@ type Engine struct {
 	advice       chan []string
 	slots        chan struct{}
 	low          bool
+	ruleBudget   uint64
 	core         bool
 	// tx serializes configuration commits. The DNS path reads immutable
 	// snapshots and never waits on storage, downloads or model requests.
@@ -65,6 +74,7 @@ type Engine struct {
 	undo        map[string]ruleDelta
 }
 type policy struct {
+	Bypass        bypassList
 	upstream      string // The administrator owns this setting, never imported from policy backups.
 	labels        []string
 	aiLimit       int
@@ -76,6 +86,7 @@ type policy struct {
 	local         *index
 	uniqueDomains int
 	enabled       uint64
+	scopedFeeds   uint64
 
 	Auto    bool
 	Device  string
@@ -93,7 +104,7 @@ type Rule struct {
 }
 type request struct {
 	Kind, Action, Device, Period, Region, Old, Search, Category, Batch, ID, Name, URL string
-	Enabled, Subdomains, Auto                                                         bool
+	Enabled, Subdomains, Auto, Confirm                                                bool
 	Count, Offset, Limit, Seconds                                                     int
 	Domains                                                                           []string
 	Expires                                                                           int64
@@ -108,18 +119,16 @@ func parseUpstream(s string, listen netip.AddrPort) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	a, err := netip.ParseAddrPort(s)
-	ip := a.Addr()
-	if err != nil || a.Port() == 0 || ip.Zone() != "" || ip.Is4In6() || !(ip.IsLoopback() || ip.IsGlobalUnicast()) {
-		return "", errors.New("上游地址无效，请指定有效的 IP 地址和端口")
-	}
-	if a == listen {
-		return "", errors.New("上游不能指向自身监听地址")
-	}
-	return a.String(), nil
+	err := upstream.Validate(s, func(addr string) error {
+		if addr == listen.String() {
+			return errors.New("上游不能指向自身监听地址")
+		}
+		return netguard.ValidateUpstream(addr)
+	})
+	return s, err
 }
 func newPolicy() *policy {
-	return &policy{Black: map[string]Rule{}, White: map[string]Rule{}, Auto: true, Feeds: defaults()}
+	return &policy{Bypass: bypassList{[]string{}, []string{}}, Black: map[string]Rule{}, White: map[string]Rule{}, Auto: true, Feeds: defaults()}
 }
 func New(dir, upstream string) (*Engine, error) {
 	return newEngine(dir, upstream, false)
@@ -138,7 +147,8 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	e := &Engine{core: core, dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
+	e := &Engine{cache: cache.New(), core: core, dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
+	e.ruleBudget = detectBudget()
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		var kb uint64
 		if _, err = fmt.Sscanf(string(b), "MemTotal: %d", &kb); err == nil && kb <= 262144 {
@@ -172,7 +182,14 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	e.pauses.Store(&map[string]int64{})
 	e.restoreStats()
 	e.ctx, e.cancel = context.WithCancel(context.Background())
+	if err = e.configurePool(upstream); err != nil {
+		e.cancel()
+		return nil, err
+	}
+	e.wg.Add(1)
+	go e.govern()
 	if !core {
+		e.journal = newJournal(dir)
 		e.wg.Add(3)
 		go e.maintain()
 		go e.refresh()
@@ -205,24 +222,45 @@ func (e *Engine) SetUpstream(addr string) error {
 	if err != nil {
 		return err
 	}
+	if err = e.configurePool(addr); err != nil {
+		return err
+	}
 	p := *e.live.Load()
 	p.upstream = addr
 	e.live.Store(&p)
 	return nil
 }
 func (e *Engine) SetAdvisor(f func([]string) string) { e.advisor.Store(f) }
-func (e *Engine) Running() bool                      { return e.serving.Load() == 2 }
+func (e *Engine) Running() bool {
+	want := e.required.Load()
+	return want > 0 && e.serving.Load() == want
+}
 func (e *Engine) Close() {
 	e.stop.Do(func() {
 		e.tx.Lock()
-		e.cancel()
+		e.draining.Store(true)
 		e.tx.Unlock()
 		for _, s := range e.servers {
 			_ = s.Shutdown()
 		}
+		e.cancel()
 		e.wg.Wait()
+		e.cache.Close()
+		e.routes.Lock()
+		if e.routes.pool != nil {
+			e.routes.pool.Close()
+		}
+		e.routes.Unlock()
 		e.flushLearned()
 		e.saveStats()
+		e.mu.Lock()
+		j := e.journal
+		e.journal = nil
+		e.mu.Unlock()
+		if j != nil {
+			close(j.pending)
+			<-j.done
+		}
 	})
 }
 func (e *Engine) Backup() json.RawMessage { b, _ := json.Marshal(e.live.Load()); return b }
@@ -259,6 +297,11 @@ func (e *Engine) validate(p *policy) error {
 	if p == nil || !validClients(p.Clients) || p.Black == nil || p.White == nil || !validIP(p.Device) || len(p.Black)+len(p.White) > 50000 || len(p.Feeds) > 16 {
 		return invalid
 	}
+	bypass, err := p.Bypass.normalize()
+	if err != nil {
+		return err
+	}
+	p.Bypass = bypass
 	for _, m := range []map[string]Rule{p.Black, p.White} {
 		for name, r := range m {
 			if name == "" || name != r.Domain || host(name) != name || r.Batch == "" || len(r.Batch) > 64 || strings.ContainsAny(r.Batch, "\r\n\x00") || (r.Source != "manual" && r.Source != "subscription" && r.Source != "protected") || r.Source != "manual" && r.Subdomains {
@@ -281,6 +324,9 @@ func (e *Engine) validate(p *policy) error {
 		urls[f.URL] = true
 		names, err := e.loadSnapshot(f)
 		if err != nil {
+			if errors.Is(err, errRuleBudget) && e.live.Load() != nil {
+				return err
+			}
 			// Local caches are disposable. A migrated backup schedules a fresh download.
 			f.reset()
 			e.Log("error", "subscription cache unavailable "+f.ID)
@@ -289,7 +335,7 @@ func (e *Engine) validate(p *policy) error {
 		if total > 2*maxRows {
 			return invalid
 		}
-		if len(names) > 0 {
+		if len(names) > 0 || f.match != nil {
 			f.idx = p.unified
 			f.mask = 1 << i
 			p.unified.add(names, f.mask)
@@ -351,6 +397,8 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		return nil, invalid
 	}
 	switch op {
+	case "bypass":
+		return e.editBypass(r.Action, data)
 	case "clientRules":
 		return e.editClient(r, data)
 	case "rules":
