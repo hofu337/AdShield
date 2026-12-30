@@ -323,6 +323,7 @@ func TestLiveHTTPS(t *testing.T) {
 	p := e.live.Load().clone()
 	p.Feeds = defaults()
 	for i := range p.Feeds {
+		p.Feeds[i].Enabled = true // Opt in to testing optional sources too.
 		p.Feeds[i].Updated = time.Now().Unix()
 	}
 	e.live.Store(p)

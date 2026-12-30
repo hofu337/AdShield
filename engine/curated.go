@@ -25,7 +25,9 @@ func companion(raw string) string {
 	}
 	return ""
 }
-func officialFeed(raw string) bool { return raw == awa || raw == hgz || companion(raw) != "" }
+func officialFeed(raw string) bool {
+	return raw == awa || tierForURL(raw).name != "" || companion(raw) != ""
+}
 
 // Treat both downloads as one generation. Never interpret mixed browser
 // filters, regular expressions, resources or modifiers as whole DNS zones.

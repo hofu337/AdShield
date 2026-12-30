@@ -23,6 +23,7 @@ func BenchmarkTwoFeeds(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
+		p.Feeds[i].Enabled = true
 		p.Feeds[i].idx = makeIndex(names)
 		p.Feeds[i].Count = len(names)
 		p.Feeds[i].content = sha256.Sum256([]byte(strings.Join(names, "\n")))
