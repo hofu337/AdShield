@@ -70,7 +70,8 @@ type Engine struct {
 	undo        map[string]ruleDelta
 }
 type policy struct {
-	Tracking      *Tracking `json:"tracking,omitempty"`
+	Protection    *Protection `json:"protection,omitempty"`
+	Tracking      *Tracking   `json:"tracking,omitempty"`
 	Bypass        bypassList
 	upstream      string // The administrator owns this setting, never imported from policy backups.
 	Black         map[string]Rule
@@ -284,6 +285,9 @@ func (e *Engine) validate(p *policy) error {
 	if p == nil || p.Black == nil || p.White == nil || len(p.Black)+len(p.White) > 50000 || len(p.Feeds) > 16 {
 		return invalid
 	}
+	if err := p.Protection.prepare(); err != nil {
+		return err
+	}
 	if err := p.Tracking.prepare(); err != nil {
 		return err
 	}
@@ -395,6 +399,8 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		return nil, invalid
 	}
 	switch op {
+	case "protection":
+		return e.protectionAction(data)
 	case "telemetry":
 		return e.telemetry(r.Action, data)
 	case "bypass":

@@ -237,7 +237,11 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	}
 	var failure string
 	var reply *dns.Msg
-	if result.block {
+	if filtered {
+		reply = p.rewrite(q, result)
+	}
+	if reply != nil {
+	} else if result.block {
 		reply = blocked(q)
 	} else {
 		cacheClient := ip
@@ -508,6 +512,10 @@ func (p *policy) trustedEvidence(evidence uint64) bool {
 	return mask&(mask-1) != 0 || evidence&adEvidence != 0
 }
 func (p *policy) decide(n string, now int64) decision {
+	if !p.protection().Enabled {
+		return decision{}
+	}
+
 	// Scan every applicable allow exception before any deny, preserving
 	// the upstream parent walk only for explicitly configured tree rules.
 	var manual Rule
@@ -533,6 +541,9 @@ func (p *policy) decide(n string, now int64) decision {
 		}
 		_, key, _ = strings.Cut(key, ".")
 	}
+	if d := p.customDecision(n, true); d != nil {
+		return *d
+	}
 	if protected[n] {
 		return decision{protected: true, source: "builtin"}
 	}
@@ -546,6 +557,9 @@ func (p *policy) decide(n string, now int64) decision {
 		return decision{block: true, hit: "local block", source: "local"}
 	}
 
+	if d := p.customDecision(n, false); d != nil {
+		return *d
+	}
 	evidence, source, inherited := p.membership(n)
 	if evidence != 0 {
 		// Protect an exact sensitive hostname even when mirrored in another
