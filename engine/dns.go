@@ -218,67 +218,6 @@ func (e *Engine) exchange(q *dns.Msg, tcp bool, addr string) (*dns.Msg, string) 
 	return e.route(ctx, addr, q, tcp)
 }
 
-// One local self-test at a time. The source socket, transaction and question
-// identify the request without any wire flag a client could use to opt out.
-type diagnosticRequest struct {
-	source   netip.AddrPort
-	id       uint16
-	question dns.Question
-	blocked  atomic.Bool
-}
-
-// DiagnosticQuery traverses the bound UDP listener and normal policy path.
-// Only built-in public test names can be used. A zero upstream answer alone
-// cannot establish that this engine blocked the request.
-func (e *Engine) DiagnosticQuery(filter bool, kind uint16, timeout time.Duration) (*dns.Msg, bool) {
-	if !e.Running() || (kind != dns.TypeA && kind != dns.TypeAAAA) {
-		return nil, false
-	}
-	e.probeMu.Lock()
-	defer e.probeMu.Unlock()
-	c := dns.Client{Timeout: timeout}
-	server := e.servers[0]
-	if kind == dns.TypeAAAA && len(e.servers) == 4 {
-		server = e.servers[2]
-	}
-	conn, err := c.Dial(server.PacketConn.LocalAddr().String())
-	if err != nil {
-		return nil, false
-	}
-	defer conn.Close()
-	src, err := netip.ParseAddrPort(conn.LocalAddr().String())
-	if err != nil {
-		return nil, false
-	}
-	name := "example.com"
-	if filter {
-		name = ""
-		ip, now := src.Addr().Unmap(), time.Now().Unix()
-		if !e.filterClient(ip.String(), ip.IsLoopback(), now) {
-			return nil, false
-		}
-		p := e.live.Load()
-		for _, n := range []string{"ad.doubleclick.net", "ad4.sina.com.cn", "pagead2.googlesyndication.com", "adreq.vivo.com.cn"} {
-			if p.clientDecision(n, now, p.Clients[ip.String()]).block {
-				name = n
-				break
-			}
-		}
-		if name == "" {
-			return nil, false
-		}
-	}
-	q := new(dns.Msg).SetQuestion(name+".", kind)
-	request := &diagnosticRequest{source: src, id: q.Id, question: q.Question[0]}
-	e.probe.Store(request)
-	defer e.probe.Store(nil)
-	m, _, err := c.ExchangeWithConn(q, conn)
-	if err != nil || m == nil || !m.Response || m.Truncated || m.Rcode != dns.RcodeSuccess || len(m.Question) != 1 || m.Question[0] != request.question {
-		return nil, false
-	}
-	return m, request.blocked.Load()
-}
-
 func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	defer e.failListener()
 	client, err := netip.ParseAddrPort(w.RemoteAddr().String())
@@ -294,25 +233,19 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	q, ip, mac := relayIdentity(q, client.Addr(), e.trustRelay.Load())
 	now := time.Now()
 	tcp := w.RemoteAddr().Network() == "tcp"
-	diagnostic := e.probe.Load()
-	if diagnostic != nil && (tcp || diagnostic.source != client || diagnostic.id != q.Id || diagnostic.question != q.Question[0]) {
-		diagnostic = nil
-	}
 	select {
 	case e.slots <- struct{}{}:
 		defer func() { <-e.slots }()
 	default:
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeServerFailure))
-		if diagnostic == nil {
-			e.account(now, ip, name, false, decision{}, "BUSY")
-		}
+		e.account(now, ip, name, false, decision{}, "BUSY")
 		return
 	}
 	p := e.live.Load()
 	filtered := !p.Bypass.contains(ip, mac) && !netguard.Local(q.Question[0].Name, q.Question[0].Qtype == dns.TypePTR) && e.filterClient(ip, client.Addr().IsLoopback() && ip == client.Addr().Unmap().String(), now.Unix())
 	result := decision{}
 	if name != "" && filtered {
-		result = p.clientDecision(name, now.Unix(), p.Clients[ip])
+		result = p.decide(name, now.Unix())
 	}
 	var failure string
 	var reply *dns.Msg
@@ -320,17 +253,17 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		reply = blocked(q)
 	} else {
 		cacheClient := ip
-		if diagnostic != nil || name == "" || !filtered {
+		if name == "" || !filtered {
 			cacheClient = ""
 		}
 		reply, failure = e.forward(q, tcp, cacheClient, p.upstream)
-		if failure == "" && filtered && name != "" && result.hit == "" && !result.scoped && !result.protected && len(reply.Answer) > 0 {
+		if failure == "" && filtered && name != "" && result.hit == "" && !result.protected && len(reply.Answer) > 0 {
 			// Honor new console exceptions without mixing local list and
 			// upstream generations during a configuration reload.
 			if latest := e.live.Load(); latest.local == p.local && latest.upstream == p.upstream {
 				p = latest
 			}
-			result = p.aliasDecision(reply, time.Now().Unix(), p.Clients[ip])
+			result = p.aliasDecision(reply, time.Now().Unix())
 			if result.block {
 				reply = blocked(q)
 			}
@@ -345,11 +278,6 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 			size = min(1232, max(size, int(opt.UDPSize())))
 		}
 		reply.Truncate(size)
-	}
-	if diagnostic != nil {
-		diagnostic.blocked.Store(result.block)
-		_ = w.WriteMsg(reply)
-		return
 	}
 	if err := w.WriteMsg(reply); err != nil {
 		failure = "WRITE_FAILED"
@@ -491,18 +419,18 @@ func servicePath(m *dns.Msg, path *aliasPath) int {
 	return 0
 }
 
-func (p *policy) aliasDecision(m *dns.Msg, now int64, client clientRules) decision {
+func (p *policy) aliasDecision(m *dns.Msg, now int64) decision {
 	// Avoid name normalization and policy lookups for ordinary RRsets.
 	for _, rr := range m.Answer {
 		switch rr.Header().Rrtype {
 		case dns.TypeCNAME, dns.TypeHTTPS, dns.TypeSVCB:
-			return p.inspectAliases(m, now, client)
+			return p.inspectAliases(m, now)
 		}
 	}
 	return decision{}
 }
 
-func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decision {
+func (p *policy) inspectAliases(m *dns.Msg, now int64) decision {
 	var path aliasPath
 	count := addressPath(m, &path)
 	if count == 0 && len(m.Question) == 1 {
@@ -513,10 +441,10 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decis
 	}
 	var match decision
 	for i, n := range path[:count] {
-		d := p.clientDecision(n, now, client)
+		d := p.decide(n, now)
 		// An exception anywhere in the validated chain wins, including
 		// after a suspected tracker. Avoid blocking shared content hosts.
-		if !d.block && (d.scoped || d.hit != "") {
+		if !d.block && d.hit != "" {
 			return d
 		}
 		if d.protected || (!d.block && sensitive(n) && p.scopedFeeds == 0) {
@@ -533,14 +461,12 @@ func (p *policy) inspectAliases(m *dns.Msg, now int64, client clientRules) decis
 }
 
 type decision struct {
-	source     string
-	scoped     bool
-	alias      string
-	block      bool
-	hit        string
-	protected  bool
-	subscribed bool
-	trusted    bool
+	source    string
+	alias     string
+	block     bool
+	hit       string
+	protected bool
+	trusted   bool
 }
 
 func sensitive(n string) bool {
@@ -561,8 +487,6 @@ func adLabel(n string) bool {
 	return strings.HasPrefix(first, "ads-") || strings.HasPrefix(first, "ad-")
 }
 
-// These labels require a live exact subscription match. Do not reuse
-// them to broaden the set of names eligible for remote model requests.
 func dedicatedAdHost(n string) bool {
 	first, rest, _ := strings.Cut(n, ".")
 	head, _, _ := strings.Cut(first, "-")
@@ -587,24 +511,13 @@ func dedicatedAdHost(n string) bool {
 	}
 	return false
 }
-func (p *policy) trustedEvidence(n string, evidence uint64) bool {
+func (p *policy) trustedEvidence(evidence uint64) bool {
 	enabled := p.enabled
 	mask := evidence & enabled
 	if mask == 0 {
 		return false
 	}
-	if mask&(mask-1) != 0 || evidence&adEvidence != 0 {
-		return true
-	}
-	if len(p.labels) == 0 {
-		return false
-	}
-	label, rest, _ := strings.Cut(n, ".")
-	if _, ok := slices.BinarySearch(p.labels, label); !ok {
-		return false
-	}
-	suffix, _ := publicsuffix.PublicSuffix(rest)
-	return rest != suffix && !sensitive(n) && !protected[n]
+	return mask&(mask-1) != 0 || evidence&adEvidence != 0
 }
 func (p *policy) decide(n string, now int64) decision {
 	// Scan every applicable allow exception before any deny, preserving
@@ -652,11 +565,11 @@ func (p *policy) decide(n string, now int64) decision {
 		if sensitive(n) && !inherited {
 			return decision{}
 		}
-		trusted := !inherited && !sensitive(n) && p.trustedEvidence(n, evidence)
+		trusted := !inherited && !sensitive(n) && p.trustedEvidence(evidence)
 		if !trusted {
 			auto = ""
 		}
-		return decision{block: true, subscribed: true, hit: auto, trusted: trusted, source: source}
+		return decision{block: true, hit: auto, trusted: trusted, source: source}
 	}
 	return decision{}
 }

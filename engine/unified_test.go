@@ -112,10 +112,9 @@ func TestPendingPromotion(t *testing.T) {
 		}
 		e.account(now.Add(time.Duration(i)*time.Second), "127.0.0.1", n, true, p.decide(n, 1), "")
 	}
-	e.flushLearned()
-	b := e.summary().(map[string]any)["observe"].(batch)
-	if len(e.live.Load().Black) != 1 || b.Ads != 1 || b.AddedBlack != 1 || b.Pending != 0 || len(b.Domains) != 0 || b.Last != now.Unix() || b.Captured != 1 {
-		t.Fatal(b)
+	e.flushConfirmed()
+	if len(e.live.Load().Black) != 1 {
+		t.Fatal("confirmed rule missing")
 	}
 	send(t, e, "rule", `{"kind":"white","action":"add","domains":["opaque.example.org"]}`)
 	if e.live.Load().decide(n, 1).block {
@@ -230,5 +229,24 @@ func TestSensitiveMirrorDoesNotCancelProtection(t *testing.T) {
 	p.reindex()
 	if p.decide("video.market.xiaomi.com", 1).block || !p.decide("cdn.ads.example.net", 1).block {
 		t.Fatal("mixed-source protection did not preserve explicit subtree scope")
+	}
+}
+
+func TestConfirmedNamesOnly(t *testing.T) {
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{cachedSource(t, e, "source", "ads.example.org\ntracker.example.net")}
+	if err := e.commit(p); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, n := range []string{"unknown.example.net", "tracker.example.net", "ads.example.org", "pay.weixin.qq.com"} {
+		e.account(now, "127.0.0.1", n, true, p.decide(n, now.Unix()), "")
+	}
+	send(t, e, "rule", `{"action":"add","kind":"white","domains":["ads.example.org"]}`)
+	e.flushConfirmed()
+	p = e.live.Load()
+	if len(p.Black) != 0 || len(p.White) != 2 || p.White["pay.weixin.qq.com"].Source != "protected" {
+		t.Fatal(p.Black, p.White)
 	}
 }

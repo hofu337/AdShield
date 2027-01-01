@@ -306,12 +306,6 @@ func (s retryState) failed(now time.Time) retryState {
 func (e *Engine) due() {
 	now := time.Now()
 	interval := int64(86400)
-	if e.refreshHint.Swap(false) {
-		interval = 4 * 3600
-		if e.low {
-			interval = 12 * 3600
-		}
-	}
 	for _, f := range e.live.Load().Feeds {
 		if !f.Enabled {
 			continue
@@ -694,7 +688,7 @@ func (p *policy) refreshMembership() {
 		for name, r := range p.Black {
 			if r.Enabled && r.Source == "subscription" {
 				evidence := p.unified.lookup(name, fnv40(name))
-				if !p.trustedEvidence(name, evidence) {
+				if !p.trustedEvidence(evidence) {
 					delete(p.Black, name)
 				}
 			}
