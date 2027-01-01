@@ -324,6 +324,10 @@ func (a *app) action(op string, b []byte) (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.backup(), nil
+	case "dhcp":
+		return a.dhcpAction(b)
+	case "protocols":
+		return a.protocolAction(b)
 	case "resolver":
 		return a.resolverAction(b)
 	case "software":

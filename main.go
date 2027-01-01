@@ -136,6 +136,12 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 			return err
 		}
 	}
+	if a.cfg.Protocols != nil {
+		if err = a.startProtocols(*a.cfg.Protocols); err != nil {
+			a.e.Log("error", "加密 DNS 未启动，请检查证书、私钥和监听占用")
+		}
+	}
+	defer a.encrypted.shutdown()
 	a.cpu = usage()
 	a.e.Configure(a.cfg.Settings.Trial, a.cfg.Settings.Limit)
 	pipe := os.NewFile(3, "update-request")

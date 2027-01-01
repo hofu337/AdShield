@@ -29,6 +29,7 @@ type settings struct {
 	Limit      int    `json:"logLimit"`
 }
 type config struct {
+	Protocols           *protocolConfig `json:",omitempty"`
 	Resolver            *resolverConfig `json:",omitempty"`
 	Settings            settings
 	PasswordHash        string
@@ -40,20 +41,21 @@ type snapshot struct {
 	Policy   json.RawMessage
 }
 type app struct {
-	dir      string
-	e        *engine.Engine
-	started  time.Time
-	actual   settings
-	service  bool
-	restart  chan struct{}
-	key      []byte
-	mu       sync.Mutex
-	cfg      config
-	auth     sync.Mutex
-	sessions map[string]session
-	limits   map[string]throttle
-	cpu      cpuSample
-	software softwareState
+	encrypted protocolSet
+	dir       string
+	e         *engine.Engine
+	started   time.Time
+	actual    settings
+	service   bool
+	restart   chan struct{}
+	key       []byte
+	mu        sync.Mutex
+	cfg       config
+	auth      sync.Mutex
+	sessions  map[string]session
+	limits    map[string]throttle
+	cpu       cpuSample
+	software  softwareState
 }
 
 var bad = errors.New("invalid")
