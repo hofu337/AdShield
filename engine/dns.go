@@ -226,7 +226,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		defer func() { <-e.slots }()
 	default:
 		_ = w.WriteMsg(new(dns.Msg).SetRcode(q, dns.RcodeServerFailure))
-		e.account(now, ip, name, false, decision{}, "BUSY")
+		e.account(now, ip, name, false, decision{}, "BUSY", time.Since(now))
 		return
 	}
 	p := e.live.Load()
@@ -275,7 +275,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 	if result.protected && !positiveAddress(reply) {
 		filtered = false
 	}
-	e.account(time.Now(), ip, name, filtered, result, failure)
+	e.account(time.Now(), ip, name, filtered, result, failure, time.Since(now))
 }
 
 // Only follow IN records reachable from the question. Do not infer a

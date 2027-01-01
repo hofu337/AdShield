@@ -12,7 +12,7 @@ import (
 // credentials or raw client addresses into the audit trail.
 func mutation(op string) bool {
 	switch op {
-	case "login", "logout", "password", "settings", "restore", "rollback", "rule", "subscription", "restart", "pause", "clearLogs", "software", "bypass", "reload", "diagnostics":
+	case "telemetry", "login", "logout", "password", "settings", "restore", "rollback", "rule", "subscription", "restart", "pause", "clearLogs", "software", "bypass", "reload", "diagnostics":
 		return true
 	}
 	return false
@@ -39,16 +39,16 @@ func (a *app) audit(op, ip string, code int) {
 
 func auditOperation(op string, b []byte) string {
 	switch op {
-	case "software", "bypass", "subscription":
+	case "telemetry", "software", "bypass", "subscription":
 		var req struct{ Action string }
 		if json.Unmarshal(b, &req) != nil {
 			return op
 		}
-		if op == "software" && req.Action == "status" || op == "bypass" && req.Action == "list" {
+		if op == "software" && req.Action == "status" || (op == "bypass" || op == "telemetry") && req.Action == "list" {
 			return ""
 		}
 		switch req.Action {
-		case "install", "auto", "check", "start", "stop", "save", "rollback", "update", "delete", "add", "edit", "remove", "set", "toggle":
+		case "clear", "install", "auto", "check", "start", "stop", "save", "rollback", "update", "delete", "add", "edit", "remove", "set", "toggle":
 			return op + "." + req.Action
 		}
 	}

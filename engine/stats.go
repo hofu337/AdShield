@@ -72,6 +72,8 @@ func (e *Engine) restoreStats() {
 	}
 }
 func (e *Engine) saveStats() {
+	e.statsWrite.Lock()
+	defer e.statsWrite.Unlock()
 	e.mu.Lock()
 	p := e.live.Load()
 	current := map[string]uint64{}
@@ -161,29 +163,36 @@ var dnsReasons = map[string]string{
 	"WRITE_FAILED":   "无法向客户端发送响应，请检查连接",
 }
 
-func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, failure string) {
+func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, failure string, elapsed ...time.Duration) {
 	now := t.Unix()
 	day := t.Format(time.DateOnly)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if day != e.stats.Day {
-		e.stats.Day = day
-		e.stats.Today = 0
+	cfg := e.live.Load().tracking()
+	collect := e.core || cfg.Statistics && !ignored(cfg.statNames, n) && !ignored(cfg.statNames, d.alias)
+	if cfg.Anonymize {
+		ip = anonymize(ip)
 	}
-	e.stats.Requests++
-	if failure != "" {
-		e.stats.DNSErrors[failure]++
-	} else if d.block {
-		e.stats.Total++
-		e.stats.Today++
-	} else {
-		if !filtered && !d.protected {
-			e.stats.Excluded++
-		} else if filtered && n != "" {
-			if d.hit != "" || d.protected {
-				e.stats.Allowed++
-			} else {
-				e.stats.Unmatched++
+	if collect {
+		if day != e.stats.Day {
+			e.stats.Day = day
+			e.stats.Today = 0
+		}
+		e.stats.Requests++
+		if failure != "" {
+			e.stats.DNSErrors[failure]++
+		} else if d.block {
+			e.stats.Total++
+			e.stats.Today++
+		} else {
+			if !filtered && !d.protected {
+				e.stats.Excluded++
+			} else if filtered && n != "" {
+				if d.hit != "" || d.protected {
+					e.stats.Allowed++
+				} else {
+					e.stats.Unmatched++
+				}
 			}
 		}
 	}
@@ -202,7 +211,9 @@ func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, f
 			row.Message += " -> " + d.alias
 		}
 	}
-	e.appendLocked(row)
+	if cfg.QueryLog && !ignored(cfg.logNames, n) && !ignored(cfg.logNames, d.alias) {
+		e.appendLocked(row)
+	}
 	if failure == "" && d.hit != "" {
 		e.stats.Hits[d.hit]++
 	}
@@ -217,6 +228,14 @@ func (e *Engine) account(t time.Time, ip, n string, filtered bool, d decision, f
 			e.confirmed[n] = d.protected
 		}
 	}
+	if !collect {
+		return
+	}
+	duration := time.Duration(-1)
+	if len(elapsed) > 0 {
+		duration = elapsed[0]
+	}
+	e.recordMetric(now, ip, n, d, failure != "", duration)
 	if ip == "" {
 		return
 	}
@@ -237,6 +256,9 @@ func (e *Engine) persistTotals() {
 	defer ticker.Stop()
 	flush := time.NewTicker(30 * time.Second)
 	defer flush.Stop()
+	samples := time.NewTicker(5 * time.Second)
+	defer samples.Stop()
+	previous := readRX(time.Now())
 	for {
 		select {
 		case <-e.ctx.Done():
@@ -245,6 +267,14 @@ func (e *Engine) persistTotals() {
 			e.saveStats()
 		case <-flush.C:
 			e.flushConfirmed()
+			e.mu.Lock()
+			e.pruneLogs(time.Now().Unix(), false)
+			e.pruneMetrics(time.Now().Unix())
+			e.mu.Unlock()
+		case now := <-samples.C:
+			next := readRX(now)
+			e.sampleRX(previous, next)
+			previous = next
 		}
 	}
 }

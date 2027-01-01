@@ -64,9 +64,13 @@ type Engine struct {
 	retries     map[string]retryState
 	clientsSeen map[string]int64
 	confirmed   map[string]bool
+	window      map[int64]*metricBucket
+	rxCurrent   *float64
+	statsWrite  sync.Mutex
 	undo        map[string]ruleDelta
 }
 type policy struct {
+	Tracking      *Tracking `json:"tracking,omitempty"`
 	Bypass        bypassList
 	upstream      string // The administrator owns this setting, never imported from policy backups.
 	Black         map[string]Rule
@@ -280,6 +284,9 @@ func (e *Engine) validate(p *policy) error {
 	if p == nil || p.Black == nil || p.White == nil || len(p.Black)+len(p.White) > 50000 || len(p.Feeds) > 16 {
 		return invalid
 	}
+	if err := p.Tracking.prepare(); err != nil {
+		return err
+	}
 	bypass, err := p.Bypass.normalize()
 	if err != nil {
 		return err
@@ -371,7 +378,15 @@ func (e *Engine) commit(p *policy) error {
 	if err = writeAtomic(e.path("policy.json"), b); err != nil {
 		return err
 	}
+	old := e.live.Load().tracking()
+	e.mu.Lock()
 	e.live.Store(p)
+	if next := p.tracking(); p.Tracking != nil && next != old {
+		e.pruneLogs(time.Now().Unix(), next.Anonymize != old.Anonymize)
+		e.window = nil
+		clear(e.clientsSeen)
+	}
+	e.mu.Unlock()
 	return nil
 }
 func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
@@ -380,6 +395,8 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		return nil, invalid
 	}
 	switch op {
+	case "telemetry":
+		return e.telemetry(r.Action, data)
 	case "bypass":
 		return e.editBypass(r.Action, data)
 	case "rules":

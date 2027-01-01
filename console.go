@@ -262,12 +262,12 @@ func (a *app) handler() http.Handler {
 			}
 		}
 		var limit int64 = 4096
-		if op == "restore" || op == "rule" || op == "bypass" {
+		if op == "restore" || op == "rule" || op == "bypass" || op == "telemetry" {
 			if !a.authenticate(w, r, ip, op, nil) {
 				return
 			}
 			limit = 2 << 20
-			if op == "bypass" {
+			if op == "bypass" || op == "telemetry" {
 				limit = 32 << 10
 			}
 			if op == "restore" {
@@ -308,7 +308,11 @@ func (a *app) action(op string, b []byte) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return object{"sys": a.system(), "stats": stats}, nil
+		var req struct{ Hours int }
+		if json.Unmarshal(b, &req) != nil {
+			return nil, bad
+		}
+		return object{"sys": a.system(), "stats": stats, "metrics": a.e.Metrics(req.Hours)}, nil
 	case "system":
 		return a.system(), nil
 	case "settings", "restore", "rollback":
@@ -344,7 +348,7 @@ func (a *app) action(op string, b []byte) (any, error) {
 			}
 		})
 		return nil, nil
-	case "bypass", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
+	case "telemetry", "bypass", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
 		return a.e.Action(op, b)
 	}
 	return nil, bad
