@@ -6,7 +6,6 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/miekg/dns"
 )
@@ -56,14 +55,4 @@ func (e *Engine) route(ctx context.Context, spec string, q *dns.Msg, tcp bool) (
 	}
 	defer p.Close()
 	return p.Exchange(ctx, q, tcp)
-}
-func (e *Engine) ProbeUpstream() *dns.Msg {
-	spec := e.live.Load().upstream
-	if spec == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(e.ctx, 2*time.Second)
-	defer cancel()
-	m, _ := e.route(ctx, spec, new(dns.Msg).SetQuestion("example.com.", dns.TypeA), false)
-	return m
 }

@@ -232,10 +232,12 @@
   "guide_macos": "打开系统设置、网络、连接详情、DNS，添加 DNS 转发器地址。",
   "guide_ios": "打开无线局域网中的当前网络，配置 DNS，选择手动并添加 DNS 转发器地址。",
   "guide_android": "编辑当前 WiFi 的 IP 与 DNS 配置，填写 DNS 转发器地址。私人 DNS 可能绕过局域网过滤。",
-  "dhcpHint": "DHCP 默认关闭。生成独立配置前请检查已有服务，配置由管理员核对后部署。",
+  "dhcpHint": "DHCP 默认关闭。本页检测已有监听并导出 Kea DHCPv4 配置，由管理员安装独立 Kea 服务后部署。",
   "occupied": "检测到已有 DHCP 监听",
   "poolStart": "地址池起始 IPv4",
   "poolEnd": "地址池结束 IPv4",
   "gateway": "网关 IPv4",
-  "keptRules": "上次有效规则仍在使用"
+  "keptRules": "上次有效规则仍在使用",
+  "tlsMissing": "请先在 state 目录放置有效的 tls.crt 与 tls.key。",
+  "listenConflict": "监听地址已被占用，请调整地址或停用冲突服务。"
 }

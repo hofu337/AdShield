@@ -232,10 +232,12 @@
   "guide_macos": "Open System Settings, Network, connection Details, DNS and add the DNS forwarder address.",
   "guide_ios": "Open Wi-Fi, the current network, Configure DNS, Manual and add the DNS forwarder address.",
   "guide_android": "Edit Wi-Fi IP/DNS settings and add the DNS forwarder address. Private DNS can bypass local DNS.",
-  "dhcpHint": "DHCP is disabled. Inspect existing services before generating a standalone configuration for administrator review.",
+  "dhcpHint": "DHCP is disabled. This page detects local listeners and exports a Kea DHCPv4 configuration for administrator deployment. Kea is a separate dependency.",
   "occupied": "Existing DHCP listener detected",
   "poolStart": "Pool start IPv4",
   "poolEnd": "Pool end IPv4",
   "gateway": "Gateway IPv4",
-  "keptRules": "Previous rules active"
+  "keptRules": "Previous rules active",
+  "tlsMissing": "Place a valid tls.crt and tls.key in the state directory first.",
+  "listenConflict": "This listening address is occupied. Choose another endpoint or stop the conflicting service."
 }

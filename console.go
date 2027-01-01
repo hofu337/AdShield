@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -288,14 +289,19 @@ func (a *app) handler() http.Handler {
 		auditOp = auditOperation(op, b)
 		result, err := a.action(op, b)
 		if err != nil {
-			switch err.Error() {
-			case "invalid":
+			switch {
+			case errors.Is(err, syscall.EADDRINUSE):
+				fail(w, 409, "listenConflict")
+			case errors.Is(err, errProtocolCertificate):
+				fail(w, 400, "tlsMissing")
+			case err.Error() == "invalid":
 				fail(w, 400, "invalid")
-			case "conflict":
+			case err.Error() == "conflict":
 				fail(w, 409, "conflict")
 			default:
 				fail(w, 500, "failed")
 			}
+
 			return
 		}
 		if result == nil {

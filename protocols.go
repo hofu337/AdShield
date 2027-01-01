@@ -18,6 +18,8 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
+var errProtocolCertificate = errors.New("tlsMissing")
+
 type protocolConfig struct {
 	HTTPS string `json:"https"`
 	TLS   string `json:"tls"`
@@ -120,7 +122,7 @@ func (a *app) startProtocols(c protocolConfig) error {
 	if c.HTTPS != "" || c.TLS != "" || c.QUIC != "" {
 		certificate, err = tls.LoadX509KeyPair(filepath.Join(a.dir, "tls.crt"), filepath.Join(a.dir, "tls.key"))
 		if err != nil {
-			return errors.New("请先在配置目录放置有效的 tls.crt 和 tls.key")
+			return errProtocolCertificate
 		}
 	}
 	s := &a.encrypted
