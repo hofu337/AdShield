@@ -4,7 +4,7 @@ package engine
 // Copyright (c) 2025 liuzq2002, MIT. See licenses/Adguard-Home-For-Magisk-Mod.txt.
 // Only canonical upstream HTTPS addresses are used. Lists are not bundled.
 import (
-	"context"
+	"bytes"
 	"io"
 	"net/http"
 	"slices"
@@ -31,8 +31,8 @@ func officialFeed(raw string) bool {
 
 // Treat both downloads as one generation. Never interpret mixed browser
 // filters, regular expressions, resources or modifiers as whole DNS zones.
-func pairedDomains(ctx context.Context, c *http.Client, url string, body []byte, limit, rows int) (*parsedList, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", companion(url), nil)
+func (e *Engine) pairedDomains(c *http.Client, url string, body []byte, limit, rows int) (*parsedList, error) {
+	req, err := http.NewRequestWithContext(e.ctx, "GET", companion(url), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +50,10 @@ func pairedDomains(ctx context.Context, c *http.Client, url string, body []byte,
 	}
 	if len(raw) > limit {
 		return nil, invalid
+	}
+	rowsNeeded := pairedCandidates(body, false) + pairedCandidates(raw, true)
+	if err := e.checkBudget(len(body)+len(raw), min(rowsNeeded, rows)); err != nil {
+		return nil, err
 	}
 	minimum := 5
 	if url == goodDNS {
@@ -135,4 +139,15 @@ next:
 	}
 	slices.Sort(result.allow)
 	return result, nil
+}
+
+// Only records accepted by dedicatedRules allocate entries in the domain maps.
+func pairedCandidates(raw []byte, exceptionsOnly bool) (count int) {
+	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
+		line = bytes.TrimSpace(line)
+		if bytes.HasPrefix(line, []byte("@@||")) || !exceptionsOnly && (bytes.HasPrefix(line, []byte("||ad")) || bytes.HasPrefix(line, []byte("||guanggao"))) {
+			count++
+		}
+	}
+	return count
 }

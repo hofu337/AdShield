@@ -494,17 +494,20 @@ func (e *Engine) acceptResponse(f feed, tier feedTier, c *http.Client, resp *htt
 		if len(raw) > max {
 			return invalid
 		}
-		if err = e.checkBudget(len(raw), min(maxRows, bytes.Count(raw, []byte{'\n'})+1)); err != nil {
-			return err
-		}
 		var parsed *parsedList
 		if companion(f.URL) != "" {
-			parsed, err = pairedDomains(e.ctx, c, f.URL, raw, max, maxRows)
+			if err = e.checkBudget(len(raw), 0); err != nil {
+				return err
+			}
+			parsed, err = e.pairedDomains(c, f.URL, raw, max, maxRows)
 			if err != nil {
 				return err
 			}
 
 		} else {
+			if err = e.checkBudget(len(raw), min(maxRows, bytes.Count(raw, []byte{'\n'})+1)); err != nil {
+				return err
+			}
 			parsed, err = parseDNSList(string(raw), maxRows, tier.name != "")
 			if err != nil {
 				return err

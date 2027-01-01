@@ -115,10 +115,14 @@ func (e *Engine) candidates(f feed) []feedTier {
 		return []feedTier{tierForURL(f.URL)}
 	}
 	_, rows := e.limits()
+	var conditional []feedTier
 	for i, tier := range hgzTiers {
 		if tier.rows <= rows && e.checkBudget(tier.size, tier.rows) == nil {
-			return hgzTiers[i:]
+			return append(conditional, hgzTiers[i:]...)
+		}
+		if f.idx != nil && tier.name == f.Tier && (f.ETag != "" || f.Modified != "") && tier.rows <= rows {
+			conditional = []feedTier{tier}
 		}
 	}
-	return nil
+	return conditional
 }
