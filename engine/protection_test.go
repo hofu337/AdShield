@@ -45,3 +45,27 @@ func TestCustomRulesRewriteAndPriority(t *testing.T) {
 		t.Fatal("partial save lost services")
 	}
 }
+
+func TestCategoryAttributionBeatsAdvertisingSource(t *testing.T) {
+	e := fresh(t)
+	p := e.live.Load().clone()
+	p.Feeds = []feed{
+		cachedSource(t, e, "hagezi", "||bad.example.org^"),
+		cachedSource(t, e, "threat", "||bad.example.org^"),
+	}
+	if err := e.commit(p); err != nil {
+		t.Fatal(err)
+	}
+	d := p.decide("bad.example.org", time.Now().Unix())
+	if !d.block || d.source != "threat" {
+		t.Fatal(d)
+	}
+	e.account(time.Now(), "192.168.1.2", "bad.example.org", true, d, "")
+	if e.Metrics(24)["threats"] != uint64(1) || e.Metrics(24)["ads"] != uint64(0) {
+		t.Fatal(e.Metrics(24))
+	}
+	send(t, e, "rule", `{"action":"add","kind":"white","enabled":true,"domains":["bad.example.org"]}`)
+	if e.live.Load().decide("bad.example.org", time.Now().Unix()).block {
+		t.Fatal("category overrode allow")
+	}
+}
