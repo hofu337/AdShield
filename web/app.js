@@ -2,7 +2,7 @@
 // All server-supplied text passes through esc(), textContent or a typed formatter.
 const $ = (q, el = document) => el.querySelector(q)
 const main = $('#main'), dialog = $('dialog'), nav = $('nav')
-const pages = ['home','trend','observe','black','white','subscriptions','ai','network','logs']
+const pages = ['home','black','white','subscriptions','logs']
 const languages = {
   'zh-Hans':'简体中文','zh-Hant':'繁體中文',en:'English',ja:'日本語',ko:'한국어',ru:'Русский',
   fr:'Français',de:'Deutsch',es:'Español',pt:'Português',it:'Italiano',ar:'العربية',hi:'हिन्दी',
@@ -14,13 +14,10 @@ const icons = {
   language:'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2C6.6 7 6.6 17 12 22c5.4-5 5.4-15 0-20Z',
   user:'M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0ZM4 21v-2a6 5 0 0 1 6-5h4a6 5 0 0 1 6 5v2',
   home:'M3 10L12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
-  trend:'M3 3v18h18M6 15l5-6 4 3 6-7',
-  observe:'M2 12C7 3 17 3 22 12 17 21 7 21 2 12ZM15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0',
+  eye:'M2 12C7 3 17 3 22 12 17 21 7 21 2 12ZM15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0',
   black:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M6 6l12 12',
   white:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M8 12l3 3 5-6',
   subscriptions:'M5 18a1 1 0 1 0 0 .1ZM4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16',
-  ai:'M11 3Q12 11 20 12Q12 13 11 21Q10 13 2 12Q10 11 11 3ZM19 2v6M16 5h6',
-  network:'M2 12h5l3-9 4 18 3-9h5',
   logs:'M5 2h10l4 4v16H5ZM14 2v5h5M9 11h6M9 15h6',
   settings:'M16 8a4 4 0 1 1-8 0a4 4 0 1 1 8 0M2 8h6M16 8h6M8 17a3 3 0 1 1-6 0a3 3 0 1 1 6 0M8 17h14',
   password:'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
@@ -79,12 +76,11 @@ window.addEventListener('storage',e=>{
 })
 
 let tr={}, lang, auth, route, timer, messageTimer, ticket=0, languageTicket=0
-let search='', category='', offset=0, period='live', region='all', device=''
-let state = {}, interval=5, probes=null, servers=''
+let search='', category='', offset=0, hours=24
+let state = {}, interval=5
 let softwareInfo=null, softwareRequest=0, softwareTimer
 const t = key => Object.hasOwn(tr,key) ? tr[key] : key
 const n = v => Number.isFinite(v) ? v.toLocaleString(lang,{maximumFractionDigits:2}) : t('na')
-const moneyValue = v => Number.isFinite(v) ? v.toLocaleString(lang,{maximumFractionDigits:10}) : t('na')
 const pc = v => Number.isFinite(v) ? n(v)+'%' : t('na')
 const stamp = v => v>0 ? new Date(v*1000).toLocaleString(lang) : t('na')
 function duration(secs) {
@@ -164,11 +160,11 @@ function error(e) {
   else toast(message,true)
 }
 // Never replay a mutation, login or a request after the user has signed out.
-const reads=new Set(['session','dashboard','system','stats','trend','rules','subscriptions','models','logs'])
+const reads=new Set(['session','dashboard','system','stats','rules','subscriptions','logs'])
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function api(op, args={}){
   const current=auth
-  const read=reads.has(op)||((op==='clientRules'||op==='bypass')&&args.action==='list')||(op==='software'&&args.action==='status')
+  const read=reads.has(op)||((op==='bypass')&&args.action==='list')||(op==='software'&&args.action==='status')
   const body=JSON.stringify(args)
   for(let attempt=0; ; attempt++){
     if(current!==auth)throw Error('unauthorized')
@@ -211,7 +207,7 @@ function submit(label='save'){
 }
 function field(name,key,value='',type='text',attr=''){
   const input=`<input type="${type}" name="${name}" value="${esc(value)}" ${attr}>`
-  return `<label>${t(key)}${type==='password'?'<span class="secret">'+input+mini('reveal','reveal','','observe')+'</span>':input}</label>`
+  return `<label>${t(key)}${type==='password'?'<span class="secret">'+input+mini('reveal','reveal','','eye')+'</span>':input}</label>`
 }
 function multi(name,key,value='',attr=''){
   return `<label>${t(key)}<textarea name="${name}" ${attr} dir="ltr">${esc(value)}</textarea></label>`
@@ -252,9 +248,9 @@ function modal(title,html){
 dialog.onclose=()=>{dialog.innerHTML='';schedule()}
 function login(){
   hideMenu()
-  clearTimeout(timer);ticket++;auth=null;state={};probes=null;
+  clearTimeout(timer);ticket++;auth=null;state={};
   clearTimeout(softwareTimer);softwareTimer=null;softwareInfo=null;softwareRequest++
-  device=servers=category=search=''
+  category=search=''
   if(dialog.open) dialog.close()
   header()
   main.innerHTML=`<article><img class="logo" src="/logo.svg" alt=""><h1>${t('brand')}</h1>
@@ -322,117 +318,29 @@ async function software(action='status',args={}){
 function meter(key,value){
   return `<div>${pair(key,pc(value))}${Number.isFinite(value)?'<progress max="100" value="'+Number(value)+'" aria-label="'+t(key)+'"></progress>':''}</div>`
 }
-function health(sys,obs){
+function health(sys){
   return box('system',`<div class="stack">${meter('CPU',sys.cpu)}${meter('memory',sys.memory)}
-    ${list([['interface',pill(sys.network)],['dns',pill(sys.dns)],['ai',pill(sys.ai)],
-      ...(obs?[['observe',pill(obs.active?'active':obs.auto?'idle':'off')]]:[]),
-      ['uptime',duration(sys.uptime)]])}</div>`)
+    ${list([['interface',pill(sys.network)],['dns',pill(sys.dns)],['uptime',duration(sys.uptime)]])}</div>`)
 }
 function devices(stats,selected,name='device'){
   const values=[...new Set([...(stats.devices||[]),selected].filter(Boolean))]
   return select(name,'device',[['',t('devices')],...values.map(ip=>[ip,ip])],selected)
 }
-function graph(type,controls=''){
-  return `<article><div class="between sectionhead"><h2>${t(type)}</h2><div class="actions">${controls}</div></div>
-    <div class="chart"><canvas role="img" aria-label="${t(type)}"></canvas><output hidden></output></div></article>`
-}
-function dnsEvidence(sys,stats){
-  if(!sys.dns)return pill('failed')
-  const recent=ts=>ts>0&&stats.sampleTime>=ts&&stats.sampleTime-ts<=300
-  const direct=recent(stats.lastClientDNS)
-  const key=direct?'clientDNS':recent(stats.lastLocalDNS)?'localDNS':'waitingDNS'
-  return `<a class="pill ${direct?'good':''}" href="#network">${esc(t(key))}</a>`
-}
 function home({sys,stats}){
   const paused=Object.keys(stats.pauses||{}).length
   const hint=paused?`<a href="#settings" class="pill danger">${t('pause')} · ${n(paused)}</a>`:''
-  return page(hint+dnsEvidence(sys,stats))+`<div class="stack">
+  return page(hint)+`<div class="stack">
     <div class="quad">
       ${tile('total',n(stats.total),'shield',true)}${tile('today',n(stats.today),'black')}
-      ${tile('requests',n(stats.requests),'network')}${tile('rate',pc(stats.requests===0?0:100*stats.total/stats.requests),'rate')}
+      ${tile('requests',n(stats.requests),'home')}${tile('rate',pc(stats.requests===0?0:100*stats.total/stats.requests),'rate')}
     </div>
     <div class="split">
-      <div class="stack">${graph('trend','<span class="pill">DNS · '+t('live')+'</span>')}
-      <article><div class="between">
+      <div class="stack"><article><div class="between">
         ${['black','white','subscriptions'].map(k=>`<a href="#${k}"><span class="row muted">${icon(k)}${t(k)}</span><b class="big">${n(stats[k])}</b></a>`).join('')}
       </div></article></div>
-      <div class="stack">${health(sys,stats.observe)}
-      <article>${list([['lastFiltered',stamp(Math.max(stats.lastLocalDNS||0,stats.lastClientDNS||0))],['lastBlocked',stamp(Math.max(stats.lastLocalBlock||0,stats.lastClientBlock||0))]])}
-      <small>${esc(t('clientDNSHint'))}</small>
-      </article>
+      <div class="stack">${health(sys)}
       <article>${list([['updated',stamp(stats.updated)],['version',esc(sys.version)]])}</article></div>
     </div></div>`
-}
-function trend({stats,points}){
-  const filters=select('period','time',['live',['24h',t('hours')],['7d',t('week')],['30d',t('month')]],period)+
-    select('region','region',['all','cn','foreign','unknown'],region)+devices(stats,device)
-  const sum=points.reduce((a,b)=>a+b.dns,0)
-  return page()+graph('trend',filters+`<span class="chip good">Σ ${n(sum)}</span>`)
-}
-function draw(points,key,range){
-  const canvas=$('canvas',main)
-  if(!canvas) return
-  const ctx=canvas.getContext('2d'), out=$('output',main)
-  const dpr=Math.min(3,window.devicePixelRatio||1), w=canvas.clientWidth,h=canvas.clientHeight
-  canvas.width=w*dpr;canvas.height=h*dpr
-  ctx.scale(dpr,dpr)
-  const labels=points.map(p=>{
-    const d=new Date(p.time*1000)
-    if(range==='live') return d.toLocaleTimeString(lang,{hourCycle:'h23'})
-    if(range==='24h') return d.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-    if(range==='7d') return d.toLocaleString(lang,{month:'numeric',day:'numeric',hour:'2-digit',hourCycle:'h23'})
-    return d.toLocaleDateString(lang,{month:'numeric',day:'numeric'})
-  })
-  const values=points.map(p=>p[key])
-  const max=values.reduce((m,v)=>Math.max(v,m),0)
-  const step=Math.max(1,Math.ceil(max/4))
-  if(!Number.isFinite(step)) {out.value=t('na');out.hidden=false;return}
-  ctx.font='12px system-ui, sans-serif'
-  const x0=ctx.measureText(n(4*step)).width+14, x1=w-8, y0=14, y1=h-32
-  const dx=(x1-x0)/Math.max(1,values.length-1)
-  const x=i=>x0+i*dx, y=v=>y1-v*(y1-y0)/(4*step)
-  ctx.strokeStyle='#dfebe4';ctx.fillStyle='#667c73';ctx.textAlign='right'
-  for(let i=0;i<=4;i++){
-    ctx.beginPath();ctx.moveTo(x0,y(i*step));ctx.lineTo(x1,y(i*step));ctx.stroke()
-    ctx.fillText(n(i*step),x0-10,y(i*step)+4)
-  }
-  if(values.length===0) return
-  const count=Math.min(values.length,Math.max(2,Math.floor((x1-x0)/90)))
-  for(let j=0;j<count;j++){
-    const i=Math.round((values.length-1)*j/Math.max(count-1,1))
-    ctx.textAlign=j===0?'left':j===count-1?'right':'center';ctx.fillText(labels[i],x(i),h-5)
-  }
-  ctx.beginPath()
-  ctx.moveTo(x0,y(values[0]))
-  for(let i=1;i<values.length;i++){
-    const mid=x(i)-dx/2
-    ctx.bezierCurveTo(mid,y(values[i-1]),mid,y(values[i]),x(i),y(values[i]))
-  }
-  ctx.strokeStyle='#009763';ctx.lineWidth=2.5;ctx.stroke()
-  ctx.lineTo(x1,y1);ctx.lineTo(x0,y1)
-  const grad=ctx.createLinearGradient(0,y0,0,y1)
-  grad.addColorStop(0,'#18b67960');grad.addColorStop(1,'#18b67907')
-  ctx.fillStyle=grad;ctx.fill()
-  ctx.beginPath();ctx.arc(x(values.length-1),y(values.at(-1)),4,0,Math.PI*2);ctx.fillStyle='#008456';ctx.fill()
-  canvas.setAttribute('aria-label',t(key)+' · Σ '+n(values.reduce((a,b)=>a+b,0)))
-  canvas.onpointermove=e=>{
-    const i=Math.max(0,Math.min(values.length-1,Math.round((e.offsetX-x0)/dx)))
-    out.value=stamp(points[i].time)+' · '+n(values[i]);out.hidden=false
-  }
-  canvas.onpointerleave=()=>out.hidden=true
-}
-function observe({sys,stats}){
-  const o=stats.observe
-  const metrics=['captured','ads','normal','pending','addedBlack','addedWhite','duplicates']
-  const controls=check('auto','autoObserve',o.auto)+devices(stats,o.device,'watch')+btn(o.active?'stop':'start',o.active?'stop':'start',o.active?'danger':'primary')+
-    btn('mark')+btn('undoObserve','undo','danger')
-  return page(controls)+`<div class="stack">
-    <div class="split">
-      ${graph('captured',pill(o.active?'active':o.auto?'idle':'off')+btn('newBlack','black','','','add')+btn('newWhite','white','','','add'))}
-      <article class="stack">${list(metrics.map(k=>[k,n(o[k])]))}${meter('CPU',sys.cpu)}${meter('memory',sys.memory)}${pair('ai',pill(sys.ai))}</article>
-    </div>
-    ${box('pending',table(['domain','actions'],(o.domains||[]).map(name=>[esc(name),'<div class="actions">'+btn('newBlack','black','',name,'add')+btn('newWhite','white','',name,'add')+'</div>'])))}
-  </div>`
 }
 function searchBar(selectors=''){
   return `<form id="search" class="row">${selectors}<input aria-label="${t('search')}" type="search" value="${esc(search)}" name="search" placeholder="${t('search')}">${submit('search')}</form>`
@@ -485,84 +393,22 @@ function subDialog(idx=''){
   modal('subscriptions',form('subscription',`<input type="hidden" name="idx" value="${idx}">`+
     field('name','name',s?.name,'text','required')+field('url','URL',s?.url,'url','required dir="ltr" placeholder="https://"')+check('enabled','enable',s?.enabled??false)))
 }
-const groups=['cn','global','opencode']
-function ai({items}){
-  return page()+`<div class="stack">${groups.map(g=>{
-    const rows=items.flatMap((v,i)=>v.group!==g?[]:[[
-      ['<strong>'+esc(v.name)+'</strong><br><small>'+esc(v.model)+'</small>'],
-      v.paid?t('paid'):t('free'),pill(v.enabled?v.status:'off'),n(v.calls),
-      esc(v.currency)+' '+moneyValue(v.spent)+' / '+moneyValue(v.budget),v.ms?n(v.ms)+' ms':t('na'),
-      actions(v,i,v.paid&&!v.enabled?'':btn('test','test','',i))]])
-    return `<article><div class="between"><h2>${g==='opencode'?'OpenCode':t(g+'AI')}</h2>${btn('newModel','add','primary',g,'add')}</div>${table(['model','type','status','calls','budget','latency','actions'],rows)}</article>`
-  }).join('')}</div>`
-}
-function modelDialog(group,idx=''){
-  const v=state.items[idx]
-  const money='min="0" required step="any" dir="ltr"'
-  modal('ai',form('model',`<input type="hidden" name="idx" value="${idx}"><input type="hidden" name="group" value="${group}">`+
-    field('name','name',v?.name,'text','required')+
-    field('url','API URL',v?.url,'url','required dir="ltr" placeholder="https://…/v1/chat/completions"')+
-    field('key','key','','password',`autocomplete="off" dir="ltr" placeholder="${esc(v?.key)}"`)+
-    field('model','model',v?.model,'text','required')+
-    '<div class="grid">'+check('paid','paid',v?.paid)+check('enabled','enable',v?.enabled)+
-    field('budget','budget',v?.budget||0,'number',money)+field('currency','currency',v?.currency||'USD','text','required dir="ltr" maxlength="3" pattern="[A-Z]{3}"')+
-    field('cost','cost',v?.cost||0,'number',money)+'</div><small>'+t('privacy')+'</small>'))
-}
-const netTag=(key,good=false)=>`<span class="pill ${good?'good':''}">${esc(t(key))}</span>`
-const netText=value=>value?`<bdi>${esc(value)}</bdi>`:t('unconfirmed')
-const netValues=values=>values?.length?values.map(netText).join('<br>'):t('unconfirmed')
-const hostOnly=value=>String(value||'').replace(/^(\[[a-f0-9:]+\]|[^:]+):\d+$/i,'$1')
-const netMs=v=>Number.isFinite(v)?n(v)+' ms':t('na')
-function familyPanel(title,family,rr){
-  const status=family?.status
-  const statusName={up:'ok',partial:'partialNet',down:'failed',disabled:'notEnabled',unknown:'unconfirmed'}[status]
-  const head=`<div class="between"><h2>${title}</h2>${netTag(statusName||'untested',status==='up')}</div>`
-  if(!family||status==='disabled')return `<article>${head}<p class="muted">${t(family?'notEnabled':'untested')}</p></article>`
-  const verified=family.filter==='verified'
-  return `<article class="stack">${head}${list([
-    ['address',netValues(family.addresses)],['gateway',netText(family.gateway)],['dns',netValues(family.dns?.map(hostOnly))],
-    ['ICMP · '+t('latency'),netMs(family.latencyMs)],['packetLoss',pc(family.loss)],
-    ['DNS · '+t('latency'),netMs(family.dnsMs)],
-    ['filterCheck',rr+' '+netTag(verified?'verified':family.filter==='disabled'?'notEnabled':'unconfirmed',verified)],
-    ['dnsAddrLabel',netText(hostOnly(family.filterVia))],
-    ['bypass',netTag(family.bypass==='possible'?'possible':'unconfirmed')]
-  ])}${family.filterDomain?`<small>${esc(family.filterDomain)}</small>`:''}</article>`
-}
-function network({sys}){
-  return page()+`<div class="stack"><form class="stack" id="diagnose">
-    <article class="stack"><div class="between"><h2>IPv4 · IPv6 ${probes?.at?' · '+stamp(probes.at):''}</h2>${submit('test')}</div>
-    <small>${t('probeHint')}</small>${errBox}
-    <details><summary>${t('servers')}</summary>${multi('servers','DNS',servers,'placeholder="IP:port"')}</details></article>
-    <div class="grid">${familyPanel('IPv4',probes?.ipv4,'A')}${familyPanel('IPv6',probes?.ipv6,'AAAA')}</div>
-    ${probes?`<article>${table(['dns','latency','success','loss'],(probes.results||[]).map(r=>[esc(hostOnly(r.server)),netMs(r.ms),pc(r.success),pc(r.loss)]))}
-    ${(probes.issues||[]).map(k=>'<p class="notice danger">'+esc(t(k))+'</p>').join('')}</article>`:''}</form>
-    ${health(sys)}</div>`
-}
-const categories=['system','dns','block','observe','black','white','subscription','ai','network','error','config','auth','audit']
+const categories=['system','dns','block','black','white','subscription','network','error','config','auth','audit']
 // Localized summaries for structured daemon events. Preserve raw log text in exports.
 function logMessage(row){
   const raw=row.message
-  const [op,...rest]=raw.split(' ')
   const text=(...keys)=>keys.map(t).join(' · ')
   const exact={
     'password changed':text('password','done'),
-    'observation commit failed':text('observe','save','failed'),
     'policy rollback failed':text('rollback','failed'),
     'listener unavailable, restored previous settings':text('dns','na','rollback','done'),
-    'queue busy':text('ai','limited'),
     'invalid totals file':text('system','invalid'),
     'cannot write totals':text('system','save','failed'),
-    'local analysis only':text('observe','ai','off')
   }
   let status=Object.hasOwn(exact,raw)?exact[raw]:raw
-  if(row.category==='network'&&op==='DNS'){
-    const issues=raw.match(/\[(.*?)\]/)?.[1]
-    status=text('test',rest[1]||'',...(issues?issues.split(' '):['ok']))
-  }else if(row.category==='observe'&&op.startsWith('auto=')){
-    status=text('autoObserve',op.endsWith('true')?'on':'off',rest[0]?.slice(7)||'devices')
-  }else if(status===raw&&row.category!=='dns'){
+  if(status===raw&&row.category!=='dns'){
     const keys=['dns','login','logout','save','delete','add','toggle','edit','mark','undo','start','stop',
-      'settings','model','pause','restore','rollback','manual','protected','subscription','ok','failed','update','all']
+      'settings','pause','restore','rollback','manual','protected','subscription','ok','failed','update','all']
     status=raw.split(' ').map(k=>keys.includes(k)?t(k):k).join(' ')
     if(raw.endsWith(' started'))status=raw.slice(0,-7)+t('active')
   }
@@ -591,17 +437,7 @@ function logs({items}){
       stamp(row.time),esc(t(row.category)),[logMessage(row)],[logSource(row)],logRule(row)]))+'</article>'
 }
 
-function clientDialog(ip) {
-  const row=state.clients?.[ip]
-  const attrs='required dir="ltr" maxlength="45" placeholder="IPv4 / IPv6"'+(row?' readonly':'')
-  const body=field('device','device',ip,'text',attrs)+
-    multi('allow','white',(row?.allow||[]).join('\n'))+
-    multi('deny','black',(row?.deny||[]).join('\n'))+
-    '<small>'+t('domains')+'</small>'
-  modal('clientRules',form('clientRule',body))
-}
-
-function settings({sys:s,stats,clients,bypass}){
+function settings({sys:s,stats,bypass}){
   const dnsSettings=`<form class="stack" id="settings">
     ${list([['dns',pill(s.dns)],['upstream',pill(!!s.upstream)]])}
     <div class="grid">${field('refresh','interval',s.refresh,'number','required min="1" max="3600"')}
@@ -613,9 +449,6 @@ function settings({sys:s,stats,clients,bypass}){
     ['version',esc(s.version)],['system',esc(s.os)+' · '+esc(s.arch)],
     ['memory',s.ramMB?n(s.ramMB)+' MB':t('na')],['disk',s.diskMB?n(s.diskMB)+' MB':t('na')],
     ['autoStart',pill(s.autoStart)],['uptime',duration(s.uptime)]])
-  const policies=Object.entries(clients||{})
-  const clientTable=btn('addClient','add','primary','','add')+(policies.length?table(['device','white','black','actions'],
-    policies.map(([ip,c])=>[esc(ip),n(c.allow?.length||0),n(c.deny?.length||0),[mini('editClient','edit',ip)+mini('dropClient','delete',ip)]])):'')
   const exceptions=`<form id="bypass" class="stack">
     <small>${t('bypassHint')}</small>
     ${multi('ips','IPv4 / IPv6',(bypass?.ips||[]).join('\n'),'dir="ltr" spellcheck="false"')}
@@ -636,8 +469,6 @@ function settings({sys:s,stats,clients,bypass}){
   return page()+`<div class="grid">
     <div class="stack">
       ${box('config',dnsSettings)}
-      ${box('observe','<div class="actions">'+check('auto','autoObserve',stats.observe.auto)+devices(stats,stats.observe.device,'watch')+'</div>')}
-      ${box('clientRules',clientTable)}
       ${box('pause',pauseForm)}
       ${box('bypass',exceptions)}
     </div>
@@ -650,34 +481,24 @@ function settings({sys:s,stats,clients,bypass}){
     </div></div>`
 }
 
-const renderer={home,trend,observe,black:rules,white:rules,subscriptions,ai,network,logs,settings,password}
+const renderer={home,black:rules,white:rules,subscriptions,logs,settings,password}
 const rulePage=()=>route==='white'||route==='black'
 async function data(){
   switch(route){
-    case 'home': case 'trend': case 'observe': {
-      const filter=route==='trend'?{period,region,device}:{period:'live',region:'all',device:''}
-      const {sys,stats,history}=await api('dashboard',filter)
-      return {sys,stats,points:history.points||[]}
-    }
+    case 'home':return api('dashboard')
     case 'settings':{
-      const [sys,stats,clients,bypass]=await Promise.all([api('system'),api('stats'),api('clientRules',{action:'list'}),api('bypass',{action:'list'})])
-      return {sys,stats,clients,bypass}
+      const [sys,stats,bypass]=await Promise.all([api('system'),api('stats'),api('bypass',{action:'list'})])
+      return {sys,stats,bypass}
     }
     case 'black': case 'white': return api('rules',{kind:route,search,offset,limit})
     case 'subscriptions': return api('subscriptions')
     case 'logs': return api('logs',{search,category})
-    case 'network':return {sys:await api('system')}
-    case 'ai': return api('models')
     default: return {}
   }
 }
-function chart(){
-  if(state.points) draw(state.points,route==='observe'?'observed':'dns',route==='trend'?period:'live')
-}
-window.addEventListener('resize',chart)
 function schedule(){
   clearTimeout(timer)
-  if(!auth||document.hidden||!['home','observe','trend','subscriptions'].includes(route))return
+  if(!auth||document.hidden||!['home','subscriptions'].includes(route))return
   timer=setTimeout(()=>{if(dialog.open||$('main select:focus')||$('main button:disabled')) schedule();else refresh(true)},interval*1000)
 }
 // Avoid discarding unsaved edits in a sibling form when a setting takes effect.
@@ -729,7 +550,6 @@ async function refresh(silent=false){
     resumeDrafts(draft)
     state=next
     if(scroll&&$('.table'))$('.table').scrollLeft=scroll
-    chart()
   }catch(e){
     if(mine!==ticket)return
     if(!Object.keys(state).length)main.innerHTML=page()+errBox
@@ -756,7 +576,7 @@ function navigate(){
   refresh()
 }
 window.addEventListener('hashchange',navigate)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else{wallpaper();if(auth&&!dialog.open&&['home','observe','trend','subscriptions'].includes(route))refresh(true)}})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else{wallpaper();if(auth&&!dialog.open&&['home','subscriptions'].includes(route))refresh(true)}})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hideMenu()})
 
 function download(name,content){
@@ -809,10 +629,6 @@ function readBackup(text){
   if(backup?.Version!==1||!backup.Settings||!backup.Policy)throw Error('invalid')
   return backup
 }
-function modelPayload(x){
-  const {id,name,group,url,model,paid,enabled,budget,currency,cost}=x
-  return {id,name,group,url,model,paid,enabled,budget,currency,cost,key:'',action:'save'}
-}
 async function itemAction(action,index){
   const x=state.items[index]
   if(action==='delete'&&!confirmAction('delete',x.domain||x.name))return
@@ -823,8 +639,6 @@ async function itemAction(action,index){
     if(action==='toggle')return mutate('subscription',{action:'save',id:x.id,name:x.name,url:x.url,enabled:!x.enabled})
     return mutate('subscription',{action,id:x.id})
   }
-  if(action==='test'&&x.paid&&!confirmAction('test',t('paid'))) return
-  return mutate('model',action==='toggle'?{...modelPayload(x),enabled:!x.enabled}:{action,id:x.id})
 }
 async function click(action,id,el){
   if(action==='language'||action==='user')return menu(action)
@@ -851,20 +665,12 @@ async function click(action,id,el){
       return software('install',{version:id,confirm:true})
     case 'logout': await api('logout');return signout()
     case 'close':return dialog.close()
-    case 'addClient':return clientDialog('')
-    case 'editClient':return clientDialog(id)
-    case 'dropClient':
-      if(confirmAction('delete',id))return mutate('clientRules',{device:id,action:'remove'})
-      return
     case 'refresh':return refresh()
-    case 'start':case 'stop':case 'mark':return mutate('observe',{action,device:state.stats.observe.device||''})
-    case 'undoObserve':if(confirmAction('undo'))return mutate('observe',{action:'undo'});return
     case 'logWhite':case 'logBlack':{
       const kind=action==='logWhite'?'white':'black'
       if(route!=='logs'||!id||!confirmAction(kind,id))return
       return mutate('rule',{kind,action:'add',domains:[id],enabled:true,subdomains:false})
     }
-    case 'newBlack':case 'newWhite':return ruleDialog(action==='newBlack'?'black':'white','',id)
     case 'prev':case 'next':
       offset=Math.max(0,offset+(action==='next'?limit:-limit))
       if(route==='logs')main.innerHTML=logs(state)
@@ -874,12 +680,10 @@ async function click(action,id,el){
     case 'export':return exportData()
     case 'add':case 'edit':
       if(rulePage())return ruleDialog(route,id)
-      if(route==='subscriptions')return subDialog(id)
-      return modelDialog(state.items[id].group,id)
+      return subDialog(id)
     case 'undo':if(confirmAction('undo'))return mutate('rule',{action,kind:route});return
     case 'undoBatch':if(!confirmAction('undo',state.items[id].batch))return;return itemAction(action,id)
-    case 'delete':case 'toggle':case 'update':case 'test':return itemAction(action,id)
-    case 'newModel':return modelDialog(id)
+    case 'delete':case 'toggle':case 'update':return itemAction(action,id)
     case 'clear':if(confirmAction('clear'))return mutate('clearLogs');return
     case 'reload':
       if(confirmAction('reload','adshield.conf · allow.txt · block.txt'))return mutate('reload',{confirm:true})
@@ -956,11 +760,6 @@ async function changed(el){
       el.checked=!!auth.passwordEnabled
       return modal('requirePassword',form(enabled?'password':'disablePassword',passwordFields(enabled),enabled?'enable':'disable'))
     }
-    case 'auto':try{await mutate('observe',{action:'auto',auto:el.checked})}catch(e){el.checked=!el.checked;throw e}return
-    case 'watch':try{await mutate('observe',{action:'device',device:value})}catch(e){el.value=state.stats.observe.device||'';throw e}return
-    case 'period':period=value;break
-    case 'region':region=value;break
-    case 'device':device=value;break
     case 'wallMode':$('#wallTimes').hidden=value!=='auto';return
     case 'category':category=value;search=el.form.elements.search.value;offset=0;break
     default:return
@@ -987,24 +786,7 @@ async function submitted(id,f){
       return mutate('rule',{kind:f.kind,action:item?'edit':'add',domains:lines(f.domain||f.domains),old:item?.domain||'',
         enabled:item?.enabled??true,subdomains:!!f.subdomains,expires:f.expires?Math.floor(new Date(f.expires).getTime()/1000):0})
     case 'subscription':return mutate('subscription',{action:'save',id:item?.id||'',name:f.name,url:f.url,enabled:!!f.enabled})
-    case 'model':
-      return mutate('model',{...modelPayload({...f,id:item?.id||'',paid:!!f.paid,enabled:!!f.enabled,budget:+f.budget,cost:+f.cost}),key:f.key})
-    case 'diagnose':{
-      const owner=auth
-      servers=f.servers
-      const result=await api('diagnose',{servers:lines(servers)})
-      if(auth!==owner)return
-      probes={...result,at:Date.now()/1000}
-      if(route==='network')return refresh()
-      return
-    }
     case 'settings':return mutate('settings',{refresh:+f.refresh,logLimit:+f.logLimit,confirm:true})
-    case 'clientRule':{
-      const allow=lines(f.allow),deny=lines(f.deny)
-      if(!allow.length&&!deny.length)throw Error('invalid')
-      const action=dialog.querySelector('[name=device]').readOnly?'edit':'add'
-      return mutate('clientRules',{action,device:f.device.trim(),allow,deny})
-    }
     case 'bypass':{
       const ips=lines(f.ips),macs=lines(f.macs)
       if(ips.length+macs.length>512)throw Error('invalid')

@@ -120,9 +120,6 @@ td .actions .iconbtn{font-size:15px}
 tbody tr:hover{background:#f7faf9}
 tbody tr:last-child td{border:0}
 .empty{text-align:center;padding:46px 10px;color:var(--muted)}
-.chart{position:relative;direction:ltr;height:clamp(218px,28vh,358px);margin-top:12px}
-.chart canvas{width:100%;height:100%;display:block}
-.chart output{position:absolute;right:4px;top:0;padding:4px 8px;background:#163f33;color:white;border-radius:6px;font-size:13px;pointer-events:none}
 dialog{width:min(500px,94vw);max-height:92vh;overflow:auto;background:#fff;color:var(--ink);padding:22px 26px 26px;border:0;border-radius:18px;box-shadow:0 20px 80px #12362430}
 dialog::backdrop{background:#08251c69;backdrop-filter:blur(3px)}
 dialog .actions{justify-content:flex-end}

@@ -32,15 +32,15 @@ test('20 complete dictionaries and all labels in the fixed menu',()=>{
     assert.ok(Object.values(dict).every(v=>typeof v==='string'&&v.trim()&&!/[<>"&]/.test(v)),code)
     run(`lang='${code}';tr=locales[lang];auth={username:'root'};route='home';header()`)
     const hrefs=Array.from(elements.nav.innerHTML.matchAll(/href="#(.*?)"/g),m=>m[1])
-    assert.deepEqual(hrefs,'home trend observe black white subscriptions ai network logs'.split(' '))
+    assert.deepEqual(hrefs,'home black white subscriptions logs'.split(' '))
   }
 })
 test('Render all page templates and escape stored values',()=>{
   run(`
     const marker='<svg/onload="bad()">'
-    const entry={name:marker,url:marker,group:'cn',model:marker,category:'system',message:marker,domain:marker,source:marker,batch:marker}
-    const testData={stats:{requests:0,total:0,pauses:{all:100},observe:{domains:[marker]}},sys:{os:marker,version:marker},
-      points:[],items:[entry],total:1,browser:{selectors:[marker],patterns:[marker],token:marker}}
+    const entry={name:marker,url:marker,category:'system',message:marker,domain:marker,source:marker,batch:marker}
+    const testData={stats:{requests:0,total:0,pauses:{all:100}},sys:{os:marker,version:marker},
+      items:[entry],total:1}
     for(const supported of Object.keys(languages)){
       lang=supported
       tr=locales[lang]
@@ -85,7 +85,7 @@ test('Backup validation never routes the browser to an imported address',()=>{
   `)
   assert.doesNotMatch(source,/reconnectURL|location\.assign/)
 })
-test('Whitelisted domains, model metadata, log output and account labels cannot inject markup',()=>{
+test('Whitelisted domains, log output and account labels cannot inject markup',()=>{
   run(`
     tr=locales.en;lang='en';route='logs'
     const xss='\x22><img src=x onerror=alert(1)>'
@@ -96,7 +96,7 @@ test('Whitelisted domains, model metadata, log output and account labels cannot 
     assert.ok(!field('name','name',xss).includes('<img src=x'))
     assert.ok(!multi('names','domains','</textarea>'+xss).includes('<img src=x'))
     assert.ok(!pill(xss).includes('<img src=x'))
-    assert.ok(!select('model','model',[[xss,xss]]).includes('<img src=x'))
+    assert.ok(!select('device','device',[[xss,xss]]).includes('<img src=x'))
     offset=50
     assert.equal((logs({items:rows}).match(/data-action="logWhite"/g)||[]).length,10)
     offset=0
@@ -109,7 +109,7 @@ test('Expired credentials clear the session on HTTP 401 and disable protected na
   assert.equal(elements.nav.hidden,true)
   assert.ok(elements['#main'].innerHTML.includes('id="login"'))
 })
-test('Password and bulk rules reject invalid input and saved model keys remain masked',async()=>{
+test('Password and bulk rules reject invalid input',async()=>{
   context.TextEncoder=TextEncoder
   context.fetch=async()=>{throw Error('unexpected network call')}
   for(const password of ['abc','密'.repeat(25),'😀'.repeat(6)]){
@@ -118,7 +118,6 @@ test('Password and bulk rules reject invalid input and saved model keys remain m
   }
   await assert.rejects(run("submitted('password',{password:'different',confirm:'confirmation'})"),/match/)
   await assert.rejects(run("submitted('rule',{domains:' '})"),/invalid/)
-  run(`assert.equal(modelPayload({key:'masked secret'}).key,'')`)
 })
 
 test('Transient read errors recover without replaying mutations or masking HTTP errors',async()=>{
@@ -133,13 +132,13 @@ test('Transient read errors recover without replaying mutations or masking HTTP 
     }
     calls=0
     context.fetch=async()=>{calls++;throw new TypeError('reset')}
-    for(const expr of ["api('login')","api('rule')","api('routers',{action:'remove'})","api('clientRules',{action:'edit'})","api('password')"]){
+    for(const expr of ["api('login')","api('rule')","api('subscription',{action:'delete'})","api('pause',{seconds:10})","api('password')"]){
       await assert.rejects(run(expr),/offline/)
     }
     assert.equal(calls,5)
     calls=0
     context.fetch=async()=>{calls++;return new Response('gateway',{status:502})}
-    await assert.rejects(run("api('models')"),e=>e.message==='badResponse'&&e.status===502)
+    await assert.rejects(run("api('subscriptions')"),e=>e.message==='badResponse'&&e.status===502)
     assert.equal(calls,2)
     const timer=context.setTimeout
     calls=0
@@ -161,18 +160,6 @@ test('Transient read errors recover without replaying mutations or masking HTTP 
   }finally{context.fetch=previous}
 })
 
-test('Dashboard distinguishes local probes, stale history and recent client queries',()=>{
-  run(`
-    lang='zh-Hans';tr=locales[lang]
-    const live={dns:true}
-    assert.match(dnsEvidence(live,{requests:120,total:45,sampleTime:500}), /等待设备/)
-    assert.match(dnsEvidence(live,{lastLocalDNS:499,sampleTime:500}), /仅有本机/)
-    assert.match(dnsEvidence(live,{lastClientDNS:200,sampleTime:500}), /已收到设备/)
-    assert.match(dnsEvidence(live,{lastClientDNS:199,sampleTime:500}), /等待设备/)
-    assert.match(dnsEvidence(live,{lastClientDNS:501,sampleTime:500}), /等待设备/)
-    assert.match(dnsEvidence({dns:false},{lastClientDNS:500,sampleTime:500}), /失败/)
-  `)
-})
 test('Independent console offers confirmed upgrades and no network takeover',()=>{
   context.version=read('../main.go').match(/const version = "([0-9.]+)"/)[1]
   run('lang="zh-Hans";tr=locales[lang];auth={username:"root",passwordEnabled:false};softwareInfo={current:version,latest:version.replace(/[0-9]+$/,p=>Number(p)+1),auto:true,available:true};header()')
@@ -193,7 +180,7 @@ test('Device exceptions require both lists, pause presets use the selected clien
   elements['#pause [name=target]']={value:'192.168.9.3'}
   await run(`(async()=>{
     lang='zh-Hans';tr=locales[lang]
-    const html=settings({sys:{},stats:{observe:{},pauses:{all:100}},bypass:{ips:['192.168.9.3'],macs:['02:aa:bb:cc:dd:ee']}})
+    const html=settings({sys:{},stats:{pauses:{all:100}},bypass:{ips:['192.168.9.3'],macs:['02:aa:bb:cc:dd:ee']}})
     for(const value of ['dnsmasq','192.168.9.3','02:aa:bb:cc:dd:ee','5 分钟','30 分钟','60 分钟','data-action="resume"'])assert.ok(html.includes(value),value)
     const before=mutate,previous=window.confirm
     const writes=[]
