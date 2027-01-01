@@ -32,7 +32,7 @@ test('20 complete dictionaries and all labels in the fixed menu',()=>{
     assert.ok(Object.values(dict).every(v=>typeof v==='string'&&v.trim()&&!/[<>"&]/.test(v)),code)
     run(`lang='${code}';tr=locales[lang];auth={username:'root'};route='home';header()`)
     const hrefs=Array.from(elements.nav.innerHTML.matchAll(/href="#(.*?)"/g),m=>m[1])
-    assert.deepEqual(hrefs,'home settings black white subscriptions logs'.split(' '))
+    assert.deepEqual(hrefs,'home settings dnsOptions protocols clients dhcp black white subscriptions rewrites services custom logs guide'.split(' '))
   }
 })
 test('Render all page templates and escape stored values',()=>{
@@ -40,7 +40,7 @@ test('Render all page templates and escape stored values',()=>{
     const marker='<svg/onload="bad()">'
     const entry={name:marker,url:marker,category:'system',message:marker,domain:marker,source:marker,batch:marker}
     const testData={stats:{requests:0,total:0,pauses:{all:100}},sys:{os:marker,version:marker},
-      items:[entry],total:1}
+      items:[entry],total:1,config:{custom:marker,rewrites:[{domain:marker,answer:marker}],services:[]},catalog:{youtube:[]},listening:[marker],interfaces:[marker]}
     for(const supported of Object.keys(languages)){
       lang=supported
       tr=locales[lang]

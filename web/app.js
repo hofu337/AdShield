@@ -124,7 +124,7 @@ function browserLanguage() {
   return 'en'
 }
 
-const groups={options:['settings'],filters:['black','white','subscriptions']}
+const groups={options:['settings','dnsOptions','protocols','clients','dhcp'],filters:['black','white','subscriptions','rewrites','services','custom']}
 const collapsed=new Set()
 const small=()=>window.matchMedia?.('(max-width: 980px)').matches
 let compact=recall('compact')===true,drawer=false
@@ -159,7 +159,7 @@ function header() {
       <div class="subnav" id="group-${key}" ${open?'':'hidden'}>${items.map(item=>link(item,true)).join('')}</div>`
   }
   nav.innerHTML=auth ? link('home')+Object.entries(groups).map(([k,v])=>group(k,v)).join('')+
-    link('logs')+`<button data-action="logout">${icon('logout')}${t('logout')}</button>`:''
+    link('logs')+link('guide')+`<button data-action="logout">${icon('logout')}${t('logout')}</button>`:''
   drawer=false
   updateMenu()
   document.body.classList.toggle('login',!auth)
@@ -203,7 +203,7 @@ const reads=new Set(['session','dashboard','system','stats','rules','subscriptio
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function api(op, args={}){
   const current=auth
-  const read=reads.has(op)||((['bypass','resolver','protection','telemetry'].includes(op))&&args.action==='list')||(op==='software'&&args.action==='status')
+  const read=reads.has(op)||(['protocols','dhcp','resolver'].includes(op)&&['list','guide'].includes(args.action))||((['bypass','resolver','protection','telemetry'].includes(op))&&args.action==='list')||(op==='software'&&args.action==='status')
   const body=JSON.stringify(args)
   for(let attempt=0; ; attempt++){
     if(current!==auth)throw Error('unauthorized')
@@ -475,7 +475,7 @@ function feedSummary(s){
 }
 function subscriptions({items}){
   return page(btn('add','add','primary','','add'))+'<article>'+table(['name','status','count','updated','actions'],items.map((s,i)=>[
-    [feedSummary(s)],pill(s.enabled?s.status:'disabled'),n(s.count),stamp(s.updated),
+    [feedSummary(s)],(s.enabled&&s.status==='failed'?'<span class="pill bad">'+esc(t('failed'))+'</span><br><small>'+esc(s.reason||t('failed'))+(s.count?' · '+t('keptRules')+' '+n(s.count):'')+(s.retryAt?' · '+stamp(s.retryAt):'')+'</small>':pill(s.enabled?s.status:'disabled')),n(s.count),stamp(s.updated),
     actions(s,i,(s.enabled?btn('update','update','',i):'')+(s.canRollback?btn('rollbackFeed','rollback','',i):''))]))+'</article>'
 }
 function subDialog(idx=''){
@@ -527,7 +527,7 @@ function logs({items}){
       stamp(row.time),esc(t(row.category)),[logMessage(row)],[logSource(row)],logRule(row)]))+'</article>'
 }
 
-function settings({sys:s,stats,bypass}){
+function settings({sys:s,stats,bypass,protection={},telemetry={}}){
   const dnsSettings=`<form class="stack" id="settings">
     ${list([['dns',pill(s.dns)],['upstream',pill(!!s.upstream)]])}
     <div class="grid">${field('refresh','interval',s.refresh,'number','required min="1" max="3600"')}
@@ -556,7 +556,7 @@ function settings({sys:s,stats,bypass}){
     <div class="grid" id="wallTimes" ${wall.mode==='auto'?'':'hidden'}>${time}</div>
     <div class="actions">${fileBtn('wallFile','upload','image/png,image/jpeg,image/webp')}${submit()}</div>
     <small>${t('local')}</small></form>`
-  return page()+`<div class="grid">
+  return page()+protectionForm(protection)+telemetryForm(telemetry)+`<div class="grid">
     <div class="stack">
       ${box('config',dnsSettings)}
       ${box('pause',pauseForm)}
@@ -571,18 +571,78 @@ function settings({sys:s,stats,bypass}){
     </div></div>`
 }
 
-const renderer={home,black:rules,white:rules,subscriptions,logs,settings,password}
+function resolverValues(f){
+  return {upstream:f.upstream,fallback:f.fallback,bootstrap:f.bootstrap,cache:!!f.cache,minTTL:+f.minTTL,maxTTL:+f.maxTTL,dnssec:!!f.dnssec,ipv6:!!f.ipv6}
+}
+function protectionForm(p){
+  return box('security',form('protection',['enabled','safeBrowsing','parental','safeSearch'].map(k=>check(k,k==='enabled'?'filtering':k,p[k])).join('')+'<small>'+t('categoryHint')+'</small>'))
+}
+function telemetryForm(v){
+  return box('privacy',form('telemetry',check('queryLog','queryLog',v.queryLog)+check('anonymize','anonymize',v.anonymize)+
+    field('logDays','logDays',v.logDays,'number','min="1" max="90" required')+multi('ignoreLogs','ignoreLogs',v.ignoreLogs)+
+    check('statistics','statistics',v.statistics)+field('retentionHours','retentionHours',v.retentionHours,'number','min="1" max="168" required')+
+    multi('ignoreStats','ignoreStats',v.ignoreStats)+btn('resetStats','resetStats','danger')))
+}
+function dnsOptions(v){
+  return page()+box('dns',form('resolver',multi('upstream','upstream',v.upstream,'spellcheck="false" dir="ltr"')+
+    multi('fallback','fallback',v.fallback,'spellcheck="false" dir="ltr"')+multi('bootstrap','bootstrap',v.bootstrap,'spellcheck="false" dir="ltr"')+
+    check('cache','cache',v.cache)+field('minTTL','minTTL',v.minTTL,'number','min="0" max="86400" required')+
+    field('maxTTL','maxTTL',v.maxTTL,'number','min="0" max="86400" required')+
+    check('dnssec','dnssec',v.dnssec)+check('ipv6','ipv6',v.ipv6)+'<small>'+t('dnssecHint')+'</small>'+
+    btn('testResolver','testResolver')))+'<article id="probeResult" role="status"></article>'
+}
+function protocolOptions(v){
+  return page()+box('encryptedDNS','<p>'+t('tlsHint')+'</p>'+form('protocols',
+    ['https','tls','quic'].map(k=>field(k,k.toUpperCase(),v[k]||'','text','dir="ltr" autocomplete="off"')).join('')))
+}
+function clientOptions({metrics:m}){
+  const rows=m?.topClients?.map(c=>[[esc(c.name)],n(c.requests),n(c.blocked),stamp(c.last)])
+  return page()+box('clientRank','<p>'+t('sourceHint')+'</p>'+(rows?table(['device','requests','blocked','lastQuery'],rows):t('noData')))
+}
+function customOptions(v){
+  return page()+box('custom',form('custom',multi('custom','customHint',v.config.custom,'spellcheck="false" dir="ltr"')))+
+    box('checkDomain',form('checkDomain',field('domain','domain','','text','required dir="ltr"'),'checkDomain')+'<div id="ruleResult" role="status"></div>')
+}
+function rewriteOptions(v){
+  return page()+box('rewrites','<p>'+t('rewriteHint')+'</p>'+form('rewrites',multi('rewrites','rewrites',
+    (v.config.rewrites||[]).map(r=>r.domain+' '+r.answer).join('\n'),'spellcheck="false" dir="ltr"')))
+}
+function serviceOptions(v){
+  const selected=new Set(v.config.services||[])
+  return page()+box('services',form('services',Object.keys(v.catalog).sort().map(id=>check('service_'+id,id,selected.has(id))).join('')))
+}
+function setupGuide(v){
+  const available=(v.listening||[]).map(addr=>'<li><code>'+esc(addr)+'</code></li>').join('')
+  return page()+box('guide','<p>'+t('guideHint')+'</p><ul>'+available+'</ul>'+
+    '<p>'+t('interfaceHint')+'</p><ul>'+(v.interfaces||[]).map(ip=>'<li><code>'+esc(ip)+'</code></li>').join('')+'</ul>'+
+    select('deviceGuide','device',[['router','router'],['windows','Windows'],['macos','macOS'],['ios','iOS'],['android','Android']],'router')+
+    '<p id="deviceHelp">'+t('guide_router')+'</p>')
+}
+function dhcpOptions(v){
+  return page()+box('dhcp','<p>'+t('dhcpHint')+'</p>'+list([['status',v.detected?(v.occupied?t('occupied'):t('disabled')):t('noData')]])+
+    form('dhcpConfig',field('interface','interface','','text','required pattern="[a-zA-Z0-9_.-]+"')+
+    field('start','poolStart','','text','required dir="ltr"')+field('end','poolEnd','','text','required dir="ltr"')+
+    field('gateway','gateway','','text','required dir="ltr"'),'export'))
+}
+
+const renderer={home,black:rules,white:rules,subscriptions,logs,settings,password,dnsOptions,protocols:protocolOptions,clients:clientOptions,custom:customOptions,rewrites:rewriteOptions,services:serviceOptions,guide:setupGuide,dhcp:dhcpOptions}
 const rulePage=()=>route==='white'||route==='black'
 async function data(){
   switch(route){
     case 'home':{
       const [dashboard,protection]=await Promise.all([api('dashboard',{hours}),api('protection',{action:'list'})])
-      return {...dashboard,protection}
+      return {...dashboard,protection:protection.config}
     }
     case 'settings':{
-      const [sys,stats,bypass]=await Promise.all([api('system'),api('stats'),api('bypass',{action:'list'})])
-      return {sys,stats,bypass}
+      const [sys,stats,bypass,protection,telemetry]=await Promise.all([api('system'),api('stats'),api('bypass',{action:'list'}),api('protection',{action:'list'}),api('telemetry',{action:'list'})])
+      return {sys,stats,bypass,protection:protection.config,telemetry}
     }
+    case 'dnsOptions':return api('resolver',{action:'list'})
+    case 'protocols':return api('protocols',{action:'list'})
+    case 'clients':return api('dashboard',{hours})
+    case 'custom':case 'rewrites':case 'services':return api('protection',{action:'list'})
+    case 'guide':return api('resolver',{action:'guide'})
+    case 'dhcp':return api('dhcp',{action:'list'})
     case 'black': case 'white': return api('rules',{kind:route,search,offset,limit})
     case 'subscriptions': return api('subscriptions')
     case 'logs': return api('logs',{search,category})
@@ -595,7 +655,7 @@ function schedule(){
   timer=setTimeout(()=>{if(dialog.open||$('main select:focus')||$('main button:disabled')) schedule();else refresh(true)},interval*1000)
 }
 // Avoid discarding unsaved edits in a sibling form when a setting takes effect.
-const formIDs=['settings','wallpaper','pause','bypass']
+const formIDs=['settings','wallpaper','pause','bypass','protection','telemetry','resolver','protocols','custom','rewrites','services']
 function drafts(){
   const values=[]
   for(const id of formIDs){
@@ -764,6 +824,13 @@ async function click(action,id,el){
     case 'software':
       modal('software',softwarePanel())
       return software()
+    case 'testResolver':{
+      const values=Object.fromEntries(new FormData($('#resolver')))
+      const r=await api('resolver',{action:'test',...resolverValues(values)})
+      $('#probeResult').textContent=(r.ok?t('ok'):t('failed'))+' · '+(r.code||'NOERROR')+' · '+n(r.ms||0)+' ms'
+      return
+    }
+    case 'resetStats':if(confirmAction('resetStats'))return mutate('telemetry',{action:'clear'});return
     case 'checkUpdate':return software('check')
     case 'installUpdate':
       if(!softwareInfo?.available||softwareInfo.busy||softwareInfo.error||id!==softwareInfo.latest)return
@@ -863,6 +930,7 @@ async function changed(el){
     }
   }
   switch(name){
+    case 'deviceGuide':$('#deviceHelp').textContent=t('guide_'+value);return
     case 'hours':hours=Number(value);return refresh()
     case 'filterToggle':
       el.disabled=true
@@ -902,6 +970,22 @@ async function submitted(id,f){
       return mutate('rule',{kind:f.kind,action:item?'edit':'add',domains:lines(f.domain||f.domains),old:item?.domain||'',
         enabled:item?.enabled??true,subdomains:!!f.subdomains,expires:f.expires?Math.floor(new Date(f.expires).getTime()/1000):0})
     case 'subscription':return mutate('subscription',{action:'save',id:item?.id||'',name:f.name,url:f.url,enabled:!!f.enabled})
+    case 'protection':return mutate('protection',{action:'save',...Object.fromEntries(['enabled','safeBrowsing','parental','safeSearch'].map(k=>[k,!!f[k]]))})
+    case 'telemetry':return mutate('telemetry',{action:'save',queryLog:!!f.queryLog,anonymize:!!f.anonymize,logDays:+f.logDays,statistics:!!f.statistics,retentionHours:+f.retentionHours,ignoreLogs:f.ignoreLogs,ignoreStats:f.ignoreStats})
+    case 'custom':return mutate('protection',{action:'save',custom:f.custom})
+    case 'rewrites':return mutate('protection',{action:'save',rewrites:lines(f.rewrites).map(row=>{const [domain,answer,...extra]=row.split(/\s+/);if(!domain||!answer||extra.length)throw Error('invalid');return {domain,answer}})})
+    case 'services':return mutate('protection',{action:'save',services:Object.keys(f).filter(k=>k.startsWith('service_')&&f[k]).map(k=>k.slice(8))})
+    case 'checkDomain':{
+      const r=await api('protection',{action:'check',domain:f.domain})
+      $('#ruleResult').textContent=(r.blocked?t('blocked'):t('allowed'))+' · '+(r.source||t('unmatched'))
+      return
+    }
+    case 'resolver':return mutate('resolver',{action:'save',...resolverValues(f)})
+    case 'protocols':return mutate('protocols',{action:'save',https:f.https,tls:f.tls,quic:f.quic})
+    case 'dhcpConfig':{
+      const r=await api('dhcp',{action:'generate',...f})
+      return download('adshield-dhcp.conf',r.config)
+    }
     case 'settings':return mutate('settings',{refresh:+f.refresh,logLimit:+f.logLimit,confirm:true})
     case 'bypass':{
       const ips=lines(f.ips),macs=lines(f.macs)
