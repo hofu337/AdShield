@@ -29,6 +29,7 @@ type settings struct {
 	Limit      int    `json:"logLimit"`
 }
 type config struct {
+	Resolver            *resolverConfig `json:",omitempty"`
 	Settings            settings
 	PasswordHash        string
 	DisableUpdateChecks bool
@@ -150,7 +151,12 @@ func newApp(dir string, s settings, service bool) (*app, error) {
 	}
 	a.cfg.Settings.Web = s.Web
 	a.cfg.Settings.DNS = s.DNS
-	a.cfg.Settings.Upstream = s.Upstream
+	if a.cfg.Resolver == nil || s.Upstream != "" {
+		a.cfg.Settings.Upstream = s.Upstream
+	}
+	if a.cfg.Resolver != nil && !a.cfg.Resolver.Valid() {
+		return nil, bad
+	}
 	a.cfg.Settings.Mode = "external"
 	if !a.cfg.Settings.valid() {
 		return nil, bad

@@ -128,6 +128,14 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 	if err = a.recoverSettings(); err != nil {
 		return err
 	}
+	if a.cfg.Resolver != nil {
+		if err = a.e.SetUpstream(a.cfg.Settings.Upstream); err != nil {
+			return err
+		}
+		if err = a.e.ConfigureResolver(a.cfg.Resolver.ResolverOptions); err != nil {
+			return err
+		}
+	}
 	a.cpu = usage()
 	a.e.Configure(a.cfg.Settings.Trial, a.cfg.Settings.Limit)
 	pipe := os.NewFile(3, "update-request")

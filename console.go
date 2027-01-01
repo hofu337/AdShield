@@ -262,11 +262,14 @@ func (a *app) handler() http.Handler {
 			}
 		}
 		var limit int64 = 4096
-		if op == "restore" || op == "rule" || op == "bypass" || op == "telemetry" {
+		if op == "restore" || op == "rule" || op == "bypass" || op == "telemetry" || op == "protection" {
 			if !a.authenticate(w, r, ip, op, nil) {
 				return
 			}
 			limit = 2 << 20
+			if op == "protection" {
+				limit = 256 << 10
+			}
 			if op == "bypass" || op == "telemetry" {
 				limit = 32 << 10
 			}
@@ -321,6 +324,8 @@ func (a *app) action(op string, b []byte) (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.backup(), nil
+	case "resolver":
+		return a.resolverAction(b)
 	case "software":
 		return a.softwareAction(b)
 	case "diagnostics":
@@ -348,7 +353,7 @@ func (a *app) action(op string, b []byte) (any, error) {
 			}
 		})
 		return nil, nil
-	case "telemetry", "bypass", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
+	case "protection", "telemetry", "bypass", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
 		return a.e.Action(op, b)
 	}
 	return nil, bad
