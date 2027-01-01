@@ -34,6 +34,9 @@ func reserveEndpoint(t *testing.T) string {
 }
 func TestEncryptedInboundAndFailedChange(t *testing.T) {
 	a := fixture(t)
+	if (&packetReply{remote: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 12345}}).RemoteAddr().Network() != "tcp" {
+		t.Fatal("DoQ must use full stream response size")
+	}
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

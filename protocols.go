@@ -47,8 +47,13 @@ type packetReply struct {
 	message *dns.Msg
 }
 
-func (w *packetReply) LocalAddr() net.Addr       { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
-func (w *packetReply) RemoteAddr() net.Addr      { return w.remote }
+func (w *packetReply) LocalAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+func (w *packetReply) RemoteAddr() net.Addr {
+	if addr, ok := w.remote.(*net.UDPAddr); ok {
+		return &net.TCPAddr{IP: addr.IP, Port: addr.Port, Zone: addr.Zone}
+	}
+	return w.remote
+}
 func (w *packetReply) WriteMsg(m *dns.Msg) error { w.message = m.Copy(); return nil }
 func (w *packetReply) Write(b []byte) (int, error) {
 	m := new(dns.Msg)
