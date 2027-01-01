@@ -562,6 +562,11 @@ func (p *policy) decide(n string, now int64) decision {
 	}
 	evidence, source, inherited := p.membership(n)
 	if evidence != 0 {
+		if category := p.category(n); category != "" {
+			source = category
+		}
+	}
+	if evidence != 0 {
 		// Protect an exact sensitive hostname even when mirrored in another
 		// format. A descendant of an explicit advertising subtree still matches.
 		if sensitive(n) && !inherited {

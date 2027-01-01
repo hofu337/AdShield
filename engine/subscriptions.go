@@ -508,7 +508,7 @@ func (e *Engine) acceptResponse(f feed, tier feedTier, c *http.Client, resp *htt
 			if err = e.checkBudget(len(raw), min(maxRows, bytes.Count(raw, []byte{'\n'})+1)); err != nil {
 				return err
 			}
-			parsed, err = parseDNSList(string(raw), maxRows, tier.name != "")
+			parsed, err = parseDNSList(string(raw), maxRows, tier.name != "" || trustedMirror(f.URL))
 			if err != nil {
 				return err
 			}

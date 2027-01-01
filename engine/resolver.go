@@ -50,6 +50,11 @@ func (e *Engine) forward(q *dns.Msg, tcp bool, client, addr string) (*dns.Msg, s
 		req := q.Copy()
 		req.AuthenticatedData = true
 		req.CheckingDisabled = false
+		if opt := req.IsEdns0(); opt != nil {
+			opt.SetDo()
+		} else {
+			req.SetEdns0(1232, true)
+		}
 		r, code := e.exchange(req, tcp, addr)
 		if opt := q.IsEdns0(); r != nil && !q.AuthenticatedData && (opt == nil || !opt.Do()) {
 			r.AuthenticatedData = false

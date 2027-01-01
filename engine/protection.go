@@ -209,3 +209,27 @@ func (e *Engine) protectionAction(data json.RawMessage) (any, error) {
 	}
 	return nil, invalid
 }
+
+// Category attribution uses the same full-key and scoped matcher validation
+// as ordinary blocking. A shared domain in an advertising list is insufficient.
+func (p *policy) category(name string) string {
+	for _, category := range []string{"threat", "adult"} {
+		i := p.find(category)
+		if i < 0 {
+			continue
+		}
+		f := p.Feeds[i]
+		if !f.Enabled || f.idx == nil {
+			continue
+		}
+		for suffix := name; strings.Contains(suffix, "."); {
+			if f.idx.lookup(suffix, fnv40(suffix))&f.mask != 0 {
+				if f.match != nil && f.match.suffixes && f.match.verify(name, false) || suffix == name && (f.match == nil || !f.match.suffixes) {
+					return category
+				}
+			}
+			_, suffix, _ = strings.Cut(suffix, ".")
+		}
+	}
+	return ""
+}
