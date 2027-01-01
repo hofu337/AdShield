@@ -42,10 +42,13 @@ func pairedDomains(ctx context.Context, c *http.Client, url string, body []byte,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, invalid
+		return nil, feedHTTPError(resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
-	if err != nil || len(raw) > limit {
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > limit {
 		return nil, invalid
 	}
 	minimum := 5

@@ -24,6 +24,7 @@ import (
 const awa = "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/AWAvenue-Ads-Rule.txt"
 
 type feed struct {
+	feedStatus
 	ID                     string  `json:"id"`
 	Name                   string  `json:"name"`
 	URL                    string  `json:"url"`
@@ -34,6 +35,7 @@ type feed struct {
 	ETag, Modified, Digest string  `json:",omitempty"`
 	PreviousDigest         string  `json:",omitempty"`
 	Tier                   string  `json:"tier,omitempty"`
+	ViaCDN                 bool    `json:"viaCDN,omitempty"`
 	PreviousTier           string  `json:",omitempty"`
 	SHA256                 string  `json:"sha256,omitempty"`
 	CanRollback            bool    `json:"canRollback,omitempty"`
@@ -111,7 +113,9 @@ var fakeIP = netip.MustParsePrefix("198.18.0.0/15")
 // A local DNS proxy in fake-IP mode can map GitHub to the benchmarking
 // range. This exception never applies to custom URLs or a redirected host.
 func allowedDial(url, h string, ip netip.Addr) bool {
-	return public(ip) || (officialFeed(url) && h == "raw.githubusercontent.com" && fakeIP.Contains(ip.Unmap()))
+	trusted := h == "raw.githubusercontent.com" && strings.HasPrefix(url, "https://raw.githubusercontent.com/") && officialFeed(url) ||
+		h == "cdn.jsdelivr.net" && trustedMirror(url)
+	return public(ip) || trusted && fakeIP.Contains(ip.Unmap())
 }
 func subscriptionDial(url string) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -124,17 +128,25 @@ func subscriptionDial(url string) func(context.Context, string, string) (net.Con
 			return nil, err
 		}
 		d := net.Dialer{Timeout: 5 * time.Second}
+		var failure error = errFeedAddress
 		for _, ip := range ips {
 			if allowedDial(url, h, ip) {
 				c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
 				if err == nil {
 					return c, nil
 				}
+				failure = err
 			}
 		}
-		return nil, errors.New("no public address reachable")
+		return nil, failure
 	}
 }
+
+type feedStatus struct {
+	Reason  string `json:"reason,omitempty"`
+	RetryAt int64  `json:"retryAt,omitempty"`
+}
+
 func (e *Engine) subscriptions() any {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -143,6 +155,10 @@ func (e *Engine) subscriptions() any {
 	for _, f := range p.Feeds {
 		if state := e.progress[f.ID]; state != "" {
 			f.Status = state
+			if retry, ok := e.retries[f.ID]; ok && state == "failed" && f.Enabled {
+				f.Reason = retry.reason
+				f.RetryAt = retry.next.Unix()
+			}
 		}
 		if !f.Enabled {
 			f.Status = "disabled"
@@ -276,6 +292,7 @@ func (e *Engine) schedule(id string) bool {
 type retryState struct {
 	next     time.Time
 	attempts int
+	reason   string
 }
 
 func (s retryState) failed(now time.Time) retryState {
@@ -333,12 +350,10 @@ func (e *Engine) refresh() {
 			if i >= 0 && j >= 0 && current.Feeds[j].Enabled && current.Feeds[j].URL == before.Feeds[i].URL {
 				if err != nil {
 					e.progress[id] = "failed"
-					e.retries[id] = e.retries[id].failed(time.Now())
-					if errors.Is(err, errRuleBudget) {
-						e.logLocked("error", id+" "+errRuleBudget.Error())
-					} else {
-						e.logLocked("error", "subscription "+id+" update failed")
-					}
+					retry := e.retries[id].failed(time.Now())
+					retry.reason = feedFailure(err)
+					e.retries[id] = retry
+					e.logLocked("error", "subscription "+id+" update failed "+retry.reason)
 				} else {
 					delete(e.progress, id)
 					delete(e.retries, id)
@@ -440,15 +455,19 @@ func (e *Engine) download(id string) error {
 	return errRuleBudget
 }
 
-func (e *Engine) fetchTier(f feed, tier feedTier) error {
+func (e *Engine) fetchFrom(f feed, tier feedTier, addr string) error {
+	// Validators only apply to the generation returned by this origin.
+	if cdn := addr != tier.url; f.ViaCDN != cdn {
+		f.ETag, f.Modified, f.ViaCDN = "", "", cdn
+	}
 	original := f.Digest
-	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{DialContext: subscriptionDial(tier.url), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 32768}, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if officialFeed(tier.url) || len(via) > 4 || !validFeed(f.Name, r.URL.String()) {
+	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{DialContext: subscriptionDial(addr), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxResponseHeaderBytes: 32768}, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if officialFeed(tier.url) || trustedMirror(addr) || len(via) > 4 || !validFeed(f.Name, r.URL.String()) {
 			return invalid
 		}
 		return nil
 	}}
-	req, err := http.NewRequestWithContext(e.ctx, "GET", tier.url, nil)
+	req, err := http.NewRequestWithContext(e.ctx, "GET", addr, nil)
 	if err != nil {
 		return err
 	}
@@ -475,7 +494,10 @@ func (e *Engine) acceptResponse(f feed, tier feedTier, c *http.Client, resp *htt
 	if resp.StatusCode == http.StatusOK {
 		max, maxRows := e.limits()
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(max)+1))
-		if err != nil || len(raw) > max {
+		if err != nil {
+			return err
+		}
+		if len(raw) > max {
 			return invalid
 		}
 		if err = e.checkBudget(len(raw), min(maxRows, bytes.Count(raw, []byte{'\n'})+1)); err != nil {
@@ -519,7 +541,9 @@ func (e *Engine) acceptResponse(f feed, tier feedTier, c *http.Client, resp *htt
 			f.mask = 1
 		}
 		f.metrics(parsed)
-	} else if resp.StatusCode != http.StatusNotModified || f.Tier != tier.name || companion(f.URL) != "" || !cached || (f.ETag == "" && f.Modified == "") {
+	} else if resp.StatusCode != http.StatusNotModified {
+		return feedHTTPError(resp.StatusCode)
+	} else if f.Tier != tier.name || companion(f.URL) != "" || !cached || (f.ETag == "" && f.Modified == "") {
 		return invalid
 	}
 	f.Status = "ok"
