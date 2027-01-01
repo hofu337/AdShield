@@ -81,7 +81,7 @@ for name in adshield adshield.init $FILES; do
     [ "${got%% *}" = "$sum" ] || die "$name 的 SHA-256 校验失败。"
 done
 chmod 0700 "$stage/adshield"
-[ "$("$stage/adshield" -version)" = 'AdShield 4.0.0' ] || die '程序无法运行或版本不匹配。'
+[ "$("$stage/adshield" -version)" = 'AdShield 4.0.1' ] || die '程序无法运行或版本不匹配。'
 rules=$stage
 if [ -d "$DATA" ]; then
     for name in $FILES; do regular "$DATA/$name" || die "保留的 $name 无效。"; done

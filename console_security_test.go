@@ -14,7 +14,7 @@ func TestHeaderAndAudit(t *testing.T) {
 	missing := func(r *http.Request) { r.Header.Del("X-Requested-With") }
 	wrong := func(r *http.Request) { r.Header.Set("X-Requested-With", "unknown") }
 	duplicate := func(r *http.Request) { r.Header.Add("X-Requested-With", "XMLHttpRequest") }
-	for _, op := range []string{"rule", "reload", "settings", "logout", "password", "bypass", "software", "diagnostics", "clearLogs", "subscription", "restart", "restore", "rollback", "pause"} {
+	for _, op := range []string{"resolver", "protocols", "dhcp", "telemetry", "protection", "rule", "reload", "settings", "logout", "password", "bypass", "software", "diagnostics", "clearLogs", "subscription", "restart", "restore", "rollback", "pause"} {
 		for _, mod := range []func(*http.Request){missing, wrong, duplicate} {
 			expect(t, post(a, op, object{}, id, csrf, mod), 403)
 		}

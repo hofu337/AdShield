@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
     binary = Path(tmp) / "adshield"
     env = dict(os.environ, GOOS="linux", GOARCH="arm64", GOARM64="v8.0", CGO_ENABLED="0",
                GOFLAGS="", GOWORK="off")
-    subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+    subprocess.run(["go", "build", "-mod=vendor" if Path("vendor/modules.txt").exists() else "-mod=readonly", "-trimpath", "-buildvcs=false",
                     "-ldflags=-s -w -buildid=", "-o", str(binary), "."], env=env, check=True)
     data = binary.read_bytes()
     if data[:6] != b"\x7fELF\x02\x01" or data[18:20] != b"\xb7\x00":
@@ -75,6 +75,38 @@ with tarfile.open(fileobj=standalone, mode="w", format=tarfile.GNU_FORMAT) as ta
         info.mode = 0o755 if path == "adshield" else 0o644
         tar.addfile(info, io.BytesIO(content))
 packages = {archive_name: gzip.compress(standalone.getvalue(), mtime=0), name: header + payload}
+
+# Supply corresponding sources from the tracked project paths and exact modules.
+try:
+    source_paths = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+except subprocess.CalledProcessError:
+    source_paths = __import__("json").loads(Path("SOURCE_FILES.json").read_text())
+source_paths = sorted(p for p in source_paths if p and Path(p).is_file())
+source = io.BytesIO()
+with tempfile.TemporaryDirectory() as vendor_dir:
+    vendor = Path(vendor_dir) / "vendor"
+    if Path("vendor/modules.txt").exists():
+        vendor = Path("vendor")
+    else:
+        subprocess.run(["go", "mod", "vendor", "-o", str(vendor)], check=True)
+    with tarfile.open(fileobj=source, mode="w", format=tarfile.GNU_FORMAT) as tar:
+        for path in source_paths:
+            content = Path(path).read_bytes()
+            info = tarfile.TarInfo(path)
+            info.size, info.mode = len(content), 0o644
+            tar.addfile(info, io.BytesIO(content))
+        manifest = __import__("json").dumps(source_paths).encode()
+        info = tarfile.TarInfo("SOURCE_FILES.json")
+        info.size, info.mode = len(manifest), 0o644
+        tar.addfile(info, io.BytesIO(manifest))
+        for path in sorted(vendor.rglob("*")):
+            if path.is_file() and not path.is_symlink():
+                content = path.read_bytes()
+                info = tarfile.TarInfo("vendor/" + path.relative_to(vendor).as_posix())
+                info.size, info.mode = len(content), 0o644
+                tar.addfile(info, io.BytesIO(content))
+packages[f"adshield-{version}-source.tar.gz"] = gzip.compress(source.getvalue(), mtime=0)
+packages[f"adshield-{version}-linux-arm64"] = data
 for path, contents in packages.items():
     (out / path).write_bytes(contents)
 (out / "SHA256SUMS").write_text("".join(f"{sha(v)}  {k}\n" for k, v in packages.items()))

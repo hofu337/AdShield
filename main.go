@@ -23,7 +23,7 @@ import (
 	"adshield/upstream"
 )
 
-const version = "4.0.0"
+const version = "4.0.1"
 
 func endpoint(v string, port uint16) string {
 	if v == "loopback" {

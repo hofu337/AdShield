@@ -108,6 +108,11 @@ func (a *app) doh(w http.ResponseWriter, r *http.Request) {
 }
 func localAddr(ip net.IP) bool { return ip.IsLoopback() || ip.IsPrivate() }
 func (s *protocolSet) shutdown() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closeLocked()
+}
+func (s *protocolSet) closeLocked() {
 	for _, close := range s.close {
 		close()
 	}
@@ -129,9 +134,9 @@ func (a *app) startProtocols(c protocolConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old := s.cfg
-	s.shutdown()
+	s.closeLocked()
 	if err = a.bindProtocols(c, certificate); err != nil {
-		s.shutdown()
+		s.closeLocked()
 		_ = a.bindProtocols(old, certificate)
 		return err
 	}
