@@ -244,3 +244,19 @@ test('Snapshot metrics and explicit per-feed rollback',async()=>{
     }finally{mutate=save;window.confirm=confirm}
   })()`)
 })
+test('Four real counters, six triple rings and unavailable samples kept separate from zero',()=>{
+  run(`
+    tr=locales['zh-Hans'];lang='zh-Hans';route='home'
+    const hm={sys:{dns:true},stats:{},metrics:{enabled:true,requests:12,blocked:3,ads:2,threats:1,adult:0,allowed:9,clients:1,domains:5,adDomains:2}}
+    const html=home(hm)
+    assert.equal((html.match(/class="tile /g)||[]).length,4)
+    assert.equal((html.match(/class="report /g)||[]).length,6)
+    assert.equal((html.match(/class="arc"/g)||[]).length,18)
+    assert.ok(html.includes('暂无数据')&&html.includes('25%')&&html.includes('stroke-dashoffset="75"'))
+    assert.doesNotMatch(html,/NaN|Infinity|undefined/)
+    hm.metrics.download={current:0,avg:0,peak:0}
+    assert.ok(home(hm).includes('0 MB/s'))
+    hm.metrics.enabled=false
+    assert.ok(!home(hm).includes('0 MB/s'))
+  `)
+})

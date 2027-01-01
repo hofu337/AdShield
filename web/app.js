@@ -13,6 +13,9 @@ const icons = {
   language:'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2C6.6 7 6.6 17 12 22c5.4-5 5.4-15 0-20Z',
   user:'M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0ZM4 21v-2a6 5 0 0 1 6-5h4a6 5 0 0 1 6 5v2',
   home:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  bolt:'M14 2 4 14h7l-1 8 10-13h-7Z',
+  ranking:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
   toggleMenu:'M3 5h18M3 12h18M3 19h18',
   chevron:'M6 9l6 6 6-6',
   options:'M16 8a4 4 0 1 1-8 0a4 4 0 1 1 8 0M2 8h6M16 8h6M8 17a3 3 0 1 1-6 0a3 3 0 1 1 6 0M8 17h14',
@@ -200,7 +203,7 @@ const reads=new Set(['session','dashboard','system','stats','rules','subscriptio
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function api(op, args={}){
   const current=auth
-  const read=reads.has(op)||((op==='bypass')&&args.action==='list')||(op==='software'&&args.action==='status')
+  const read=reads.has(op)||((['bypass','resolver','protection','telemetry'].includes(op))&&args.action==='list')||(op==='software'&&args.action==='status')
   const body=JSON.stringify(args)
   for(let attempt=0; ; attempt++){
     if(current!==auth)throw Error('unauthorized')
@@ -264,9 +267,6 @@ const page=(tools='')=>`<div class="between title"><h1>${t(route)}</h1><div clas
 const box=(name,body)=>`<article><h2>${t(name)}</h2>${body}</article>`
 const pair=(key,val)=>`<div class="between"><span class="muted">${t(key)}</span><strong>${val}</strong></div>`
 const list=(items)=>'<div class="list">'+items.map(item=>pair(...item)).join('')+'</div>'
-function tile(key,value,pic,hero=false){
-  return `<article class="tile${hero?' hero':''}"><div class="row">${icon(pic)}${t(key)}</div><b>${value}</b>${hero?icon('shield'):''}</article>`
-}
 function table(head,rows){
   return rows.length?`<div class="table"><table><thead><tr>${head.map(k=>'<th>'+t(k)+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(cell=>Array.isArray(cell)?'<td class="wrap">'+cell[0]+'</td>':'<td>'+cell+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:'<p class="empty">'+t('empty')+'</p>'
 }
@@ -355,29 +355,82 @@ async function software(action='status',args={}){
 function meter(key,value){
   return `<div>${pair(key,pc(value))}${Number.isFinite(value)?'<progress max="100" value="'+Number(value)+'" aria-label="'+t(key)+'"></progress>':''}</div>`
 }
-function health(sys){
-  return box('system',`<div class="stack">${meter('CPU',sys.cpu)}${meter('memory',sys.memory)}
-    ${list([['interface',pill(sys.network)],['dns',pill(sys.dns)],['uptime',duration(sys.uptime)]])}</div>`)
-}
 function devices(stats,selected,name='device'){
   const values=[...new Set([...(stats.devices||[]),selected].filter(Boolean))]
   return select(name,'device',[['',t('devices')],...values.map(ip=>[ip,ip])],selected)
 }
-function home({sys,stats}){
+const pct=(v,total)=>Number.isFinite(v)&&Number.isFinite(total)?(total?100*v/total:0):null
+const metric=(v,unit='')=>Number.isFinite(v)?n(v)+(unit?' '+unit:''):t('noData')
+function spark(series,key){
+  const a=(series||[]).map(p=>p[key])
+  if(a.length<2||!a.every(Number.isFinite))return ''
+  const scale=Math.max(1,...a)
+  const pts=a.map((v,i)=>(100*i/(a.length-1)).toFixed(1)+','+(23-20*v/scale).toFixed(1)).join(' ')
+  return `<svg class="spark" viewBox="0 0 100 24" aria-hidden="true"><polygon points="0,24 ${pts} 100,24"/><polyline points="${pts}"/></svg>`
+}
+function tile(m,key){
+  const share=pct(m[key],m.requests)
+  return `<article class="tile ${key}">
+    <div class="between"><strong>${metric(m[key])}</strong>${key!=='requests'&&share!=null?'<small>'+pc(share)+'</small>':''}</div>
+    <div class="between"><span>${t(key)}</span>${spark(m.series,key)}</div></article>`
+}
+// Independent rings. Neutral tracks do not imply a positive count.
+function rings(key,rows,center,label,footer='',unit='',rank=''){
+  const circles=rows.map(([,v,total],i)=>{
+    const ratio=Math.max(0,Math.min(100,pct(v,total)||0))
+    const attr=`cx="80" cy="80" r="${72-i*13}" pathLength="100"`
+    return `<g class="c${i}"><circle ${attr} class="track"/><circle ${attr} class="arc" stroke-dasharray="100" stroke-dashoffset="${100-ratio}"/></g>`
+  }).join('')
+  const legend=rows.map(([name,v],i)=>`<div class="between c${i}"><span>${t(name)}</span><b>${metric(v,unit)}</b></div>`).join('')
+  const pic=key==='download'?'download':key==='latency'?'bolt':''
+  return `<article class="report ${key}"${key==='download'?' title="'+t('speedHint')+'"':''}>
+    <div class="between reportHead"><h2>${t(key)}</h2>${rank?mini('ranking','ranking',rank,'ranking'):''}</div>
+    <div class="reportBody">
+      <div class="dial"><svg viewBox="0 0 160 160" aria-hidden="true">${circles}</svg>
+        <div class="center">${pic?icon(pic):''}<strong class="${center.length>6?'compact':''}">${center}</strong>${center===t('noData')?'':'<small>'+t(label)+'</small>'}</div>
+      </div><div class="legend">${legend}${footer}</div>
+    </div></article>`
+}
+function showRanking(key){
+  const title={topClients:'clientRank',topDomains:'domainRank',topBlocked:'blockedRank'}[key]
+  if(!title)return
+  const rows=state.metrics?.[key]
+  modal(title,(key==='topClients'?'<small>'+t('sourceHint')+'</small>':'')+(rows?
+    table([key==='topClients'?'device':'domain','requests','blocked'],rows.map(r=>[[esc(r.name)],n(r.requests),n(r.blocked)])):
+    '<p class="empty">'+t('noData')+'</p>'))
+}
+function protectionSwitch(p,paused,dns){
+  if(typeof p?.enabled!=='boolean')return ''
+  const active=p.enabled&&!paused&&dns
+  const label=!dns?'dnsOff':paused?'pause':p.enabled?'protecting':'protectionOff'
+  return `<label class="check ${active?'good':'muted'}"><input name="filterToggle" type="checkbox" role="switch" aria-label="${t('filtering')}" ${p.enabled?'checked':''}>${t(label)}</label>`
+}
+function home({sys,stats,metrics,protection}){
+  const m=metrics?.enabled===false?{}:metrics||{}
+  const {requests:r,blocked:b,ads,threats,adult,allowed,clients,domains,adDomains,latency:l,download:d}=m
+  const share=(k,v,total)=>`<div class="between share"><span>${t(k)}</span><b>${metric(pct(v,total),'%')}</b></div>`
+  const period=select('hours','period',[1,6,24,168].map(i=>[i,n(i)+' '+t('hours')]),hours)
+  const actual=metrics?.hours&&metrics.hours<hours?`<small>${t('retained')} ${n(metrics.hours)} ${t('hours')}</small>`:''
   const paused=Object.keys(stats.pauses||{}).length
-  const hint=paused?`<a href="#settings" class="pill danger">${t('pause')} · ${n(paused)}</a>`:''
-  return page(hint)+`<div class="stack">
-    <div class="quad">
-      ${tile('total',n(stats.total),'shield',true)}${tile('today',n(stats.today),'black')}
-      ${tile('requests',n(stats.requests),'home')}${tile('rate',pc(stats.requests===0?0:100*stats.total/stats.requests),'rate')}
-    </div>
-    <div class="split">
-      <div class="stack"><article><div class="between">
-        ${['black','white','subscriptions'].map(k=>`<a href="#${k}"><span class="row muted">${icon(k)}${t(k)}</span><b class="big">${n(stats[k])}</b></a>`).join('')}
-      </div></article></div>
-      <div class="stack">${health(sys)}
-      <article>${list([['updated',stamp(stats.updated)],['version',esc(sys.version)]])}</article></div>
-    </div></div>`
+  return `<div class="between title"><div class="row"><h1>${t('home')}</h1>${protectionSwitch(protection,stats.pauses?.all,sys.dns)}
+    ${paused?'<a class="pill" href="#settings">'+t('pause')+' · '+n(paused)+'</a>':''}</div>
+    <div class="actions">${actual}${btn('refresh','refreshStats','','','refresh')}${period}</div></div>
+    <div class="stack"><div class="quad">${['requests','ads','threats','adult'].map(k=>tile(m,k)).join('')}</div>
+    <div class="grid reports">
+    ${rings('overview',[['sum',r,r],['blocked',b,r],['allowed',allowed,r]],r==null||b==null?t('noData'):pc(pct(b,r)),'rate',share('rate',b,r))}
+    ${rings('clientRank',[['activeClients',clients,r],['countRequests',r,r],['countBlocks',b,r]],metric(clients),'clientCount',share('rate',b,r),'','topClients')}
+    ${rings('domainRank',[['domainsCount',domains,domains],['adDomains',adDomains,domains],['otherDomains',domains!=null&&adDomains!=null?domains-adDomains:null,domains]],metric(domains),'domainCount',share('adRatio',adDomains,domains),'','topDomains')}
+    ${rings('blockedRank',[['block',ads,b],['threatBlocks',threats,b],['adultBlocks',adult,b]],metric(b),'blocked',share('rate',b,r),'','topBlocked')}
+    ${rings('download',[['currentSpeed',d?.current,d?.peak],['avgSpeed',d?.avg,d?.peak],['peakSpeed',d?.peak,d?.peak]],metric(d?.current),'MB/s','','MB/s')}
+    ${rings('latency',[['avgTime',l?.avg,l?.max],['minTime',l?.min,l?.max],['maxTime',l?.max,l?.max]],metric(l?.avg),'ms','','ms')}
+    </div>${m.errors?'<a class="danger" href="#logs">'+t('errorCount')+' · '+n(m.errors)+'</a>':''}</div>`
+}
+function animateRings(previous){
+  if(!main.querySelectorAll)return
+  const arcs=Array.from(main.querySelectorAll('.arc'))
+  const targets=arcs.map(el=>el.getAttribute('stroke-dashoffset'))
+  arcs.forEach((el,i)=>el.setAttribute('stroke-dashoffset',previous[i]||'100'))
+  requestAnimationFrame(()=>requestAnimationFrame(()=>arcs.forEach((el,i)=>el.setAttribute('stroke-dashoffset',targets[i]))))
 }
 function searchBar(selectors=''){
   return `<form id="search" class="row">${selectors}<input aria-label="${t('search')}" type="search" value="${esc(search)}" name="search" placeholder="${t('search')}">${submit('search')}</form>`
@@ -522,7 +575,10 @@ const renderer={home,black:rules,white:rules,subscriptions,logs,settings,passwor
 const rulePage=()=>route==='white'||route==='black'
 async function data(){
   switch(route){
-    case 'home':return api('dashboard')
+    case 'home':{
+      const [dashboard,protection]=await Promise.all([api('dashboard',{hours}),api('protection',{action:'list'})])
+      return {...dashboard,protection}
+    }
     case 'settings':{
       const [sys,stats,bypass]=await Promise.all([api('system'),api('stats'),api('bypass',{action:'list'})])
       return {sys,stats,bypass}
@@ -583,7 +639,9 @@ async function refresh(silent=false){
     if(dialog.open||silent&&$('main select:focus'))return
     const scroll=$('.table')?.scrollLeft||0
     const draft=route==='settings'?drafts():[]
+    const previous=route==='home'?Array.from(main.querySelectorAll?.('.arc')||[],el=>el.getAttribute('stroke-dashoffset')):[]
     main.innerHTML=renderer[route](next)
+    if(route==='home')animateRings(previous)
     resumeDrafts(draft)
     state=next
     if(scroll&&$('.table'))$('.table').scrollLeft=scroll
@@ -715,6 +773,7 @@ async function click(action,id,el){
       return software('install',{version:id,confirm:true})
     case 'logout': await api('logout');return signout(!auth?.passwordEnabled)
     case 'close':return dialog.close()
+    case 'ranking':return showRanking(id)
     case 'refresh':return refresh()
     case 'logWhite':case 'logBlack':{
       const kind=action==='logWhite'?'white':'black'
@@ -804,6 +863,13 @@ async function changed(el){
     }
   }
   switch(name){
+    case 'hours':hours=Number(value);return refresh()
+    case 'filterToggle':
+      el.disabled=true
+      try{await mutate('protection',{action:'save',enabled:el.checked})}
+      catch(err){el.checked=!el.checked;throw err}
+      finally{el.disabled=false}
+      return
     case 'autoCheck':return software('auto',{auto:el.checked})
     case 'passwordEnabled':{
       const enabled=el.checked
