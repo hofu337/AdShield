@@ -263,7 +263,7 @@ func (a *app) handler() http.Handler {
 			}
 		}
 		var limit int64 = 4096
-		if op == "restore" || op == "rule" || op == "bypass" || op == "telemetry" || op == "protection" {
+		if op == "restore" || op == "rule" || op == "telemetry" || op == "protection" {
 			if !a.authenticate(w, r, ip, op, nil) {
 				return
 			}
@@ -271,7 +271,7 @@ func (a *app) handler() http.Handler {
 			if op == "protection" {
 				limit = 256 << 10
 			}
-			if op == "bypass" || op == "telemetry" {
+			if op == "telemetry" {
 				limit = 32 << 10
 			}
 			if op == "restore" {
@@ -363,7 +363,7 @@ func (a *app) action(op string, b []byte) (any, error) {
 			}
 		})
 		return nil, nil
-	case "protection", "telemetry", "bypass", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
+	case "protection", "telemetry", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
 		return a.e.Action(op, b)
 	}
 	return nil, bad

@@ -218,7 +218,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		return
 	}
 	name := host(q.Question[0].Name)
-	q, ip, mac := relayIdentity(q, client.Addr(), e.trustRelay.Load())
+	q, ip := relayIdentity(q, client.Addr(), e.trustRelay.Load())
 	now := time.Now()
 	tcp := w.RemoteAddr().Network() == "tcp"
 	select {
@@ -230,7 +230,7 @@ func (e *Engine) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		return
 	}
 	p := e.live.Load()
-	filtered := !p.Bypass.contains(ip, mac) && !netguard.Local(q.Question[0].Name, q.Question[0].Qtype == dns.TypePTR) && e.filterClient(ip, client.Addr().IsLoopback() && ip == client.Addr().Unmap().String(), now.Unix())
+	filtered := !netguard.Local(q.Question[0].Name, q.Question[0].Qtype == dns.TypePTR) && e.filterClient(ip, client.Addr().IsLoopback() && ip == client.Addr().Unmap().String(), now.Unix())
 	result := decision{}
 	if name != "" && filtered {
 		result = p.decide(name, now.Unix())

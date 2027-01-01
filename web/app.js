@@ -203,7 +203,7 @@ const reads=new Set(['session','dashboard','system','stats','rules','subscriptio
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function api(op, args={}){
   const current=auth
-  const read=reads.has(op)||(['protocols','dhcp','resolver'].includes(op)&&['list','guide'].includes(args.action))||((['bypass','resolver','protection','telemetry'].includes(op))&&args.action==='list')||(op==='software'&&args.action==='status')
+  const read=reads.has(op)||(['protocols','dhcp','resolver'].includes(op)&&['list','guide'].includes(args.action))||((['resolver','protection','telemetry'].includes(op))&&args.action==='list')||(op==='software'&&args.action==='status')
   const body=JSON.stringify(args)
   for(let attempt=0; ; attempt++){
     if(current!==auth)throw Error('unauthorized')
@@ -527,7 +527,7 @@ function logs({items}){
       stamp(row.time),esc(t(row.category)),[logMessage(row)],[logSource(row)],logRule(row)]))+'</article>'
 }
 
-function settings({sys:s,stats,bypass,protection={},telemetry={}}){
+function settings({sys:s,stats,protection={},telemetry={}}){
   const dnsSettings=`<form class="stack" id="settings">
     ${list([['dns',pill(s.dns)],['upstream',pill(!!s.upstream)]])}
     <div class="grid">${field('refresh','interval',s.refresh,'number','required min="1" max="3600"')}
@@ -539,11 +539,6 @@ function settings({sys:s,stats,bypass,protection={},telemetry={}}){
     ['version',esc(s.version)],['system',esc(s.os)+' · '+esc(s.arch)],
     ['memory',s.ramMB?n(s.ramMB)+' MB':t('na')],['disk',s.diskMB?n(s.diskMB)+' MB':t('na')],
     ['autoStart',pill(s.autoStart)],['uptime',duration(s.uptime)]])
-  const exceptions=`<form id="bypass" class="stack">
-    <small>${t('bypassHint')}</small>
-    ${multi('ips','IPv4 / IPv6',(bypass?.ips||[]).join('\n'),'dir="ltr" spellcheck="false"')}
-    ${multi('macs','MAC',(bypass?.macs||[]).join('\n'),'dir="ltr" spellcheck="false"')}
-    <div>${submit()}</div></form>`
   const pauses=Object.entries(stats.pauses||{})
   const pauseForm=`<form class="stack" id="pause"><div class="row">
     ${devices(stats,'','target')}${field('seconds','seconds','300','number','required min="1" max="86400"')}
@@ -560,7 +555,6 @@ function settings({sys:s,stats,bypass,protection={},telemetry={}}){
     <div class="stack">
       ${box('config',dnsSettings)}
       ${box('pause',pauseForm)}
-      ${box('bypass',exceptions)}
     </div>
     <div class="stack">
       ${box('software',softwarePanel())}
@@ -634,8 +628,8 @@ async function data(){
       return {...dashboard,protection:protection.config}
     }
     case 'settings':{
-      const [sys,stats,bypass,protection,telemetry]=await Promise.all([api('system'),api('stats'),api('bypass',{action:'list'}),api('protection',{action:'list'}),api('telemetry',{action:'list'})])
-      return {sys,stats,bypass,protection:protection.config,telemetry}
+      const [sys,stats,protection,telemetry]=await Promise.all([api('system'),api('stats'),api('protection',{action:'list'}),api('telemetry',{action:'list'})])
+      return {sys,stats,protection:protection.config,telemetry}
     }
     case 'dnsOptions':return api('resolver',{action:'list'})
     case 'protocols':return api('protocols',{action:'list'})
@@ -655,7 +649,7 @@ function schedule(){
   timer=setTimeout(()=>{if(dialog.open||$('main select:focus')||$('main button:disabled')) schedule();else refresh(true)},interval*1000)
 }
 // Avoid discarding unsaved edits in a sibling form when a setting takes effect.
-const formIDs=['settings','wallpaper','pause','bypass','protection','telemetry','resolver','protocols','custom','rewrites','services']
+const formIDs=['settings','wallpaper','pause','protection','telemetry','resolver','protocols','custom','rewrites','services']
 function drafts(){
   const values=[]
   for(const id of formIDs){
@@ -987,12 +981,6 @@ async function submitted(id,f){
       return download('adshield-dhcp.conf',r.config)
     }
     case 'settings':return mutate('settings',{refresh:+f.refresh,logLimit:+f.logLimit,confirm:true})
-    case 'bypass':{
-      const ips=lines(f.ips),macs=lines(f.macs)
-      if(ips.length+macs.length>512)throw Error('invalid')
-      if(!confirmAction('bypass','IP × '+ips.length+' · MAC × '+macs.length))return
-      return mutate('bypass',{action:'set',ips,macs})
-    }
     case 'pause':
       if(!confirmAction('pause',(f.target||t('devices'))+' · '+(f.seconds%60===0?n(f.seconds/60)+' '+t('minutes'):f.seconds+' s')))return
       return mutate('pause',{device:f.target,seconds:+f.seconds})

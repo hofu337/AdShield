@@ -14,7 +14,7 @@ func TestHeaderAndAudit(t *testing.T) {
 	missing := func(r *http.Request) { r.Header.Del("X-Requested-With") }
 	wrong := func(r *http.Request) { r.Header.Set("X-Requested-With", "unknown") }
 	duplicate := func(r *http.Request) { r.Header.Add("X-Requested-With", "XMLHttpRequest") }
-	for _, op := range []string{"resolver", "protocols", "dhcp", "telemetry", "protection", "rule", "reload", "settings", "logout", "password", "bypass", "software", "diagnostics", "clearLogs", "subscription", "restart", "restore", "rollback", "pause"} {
+	for _, op := range []string{"resolver", "protocols", "dhcp", "telemetry", "protection", "rule", "reload", "settings", "logout", "password", "software", "diagnostics", "clearLogs", "subscription", "restart", "restore", "rollback", "pause"} {
 		for _, mod := range []func(*http.Request){missing, wrong, duplicate} {
 			expect(t, post(a, op, object{}, id, csrf, mod), 403)
 		}
@@ -89,20 +89,9 @@ func TestConsolePausePresets(t *testing.T) {
 	}
 }
 
-func TestConsoleBypassIntegration(t *testing.T) {
+func TestRemovedAddressExceptionEndpoint(t *testing.T) {
 	a := fixture(t)
 	id, csrf := direct(t, a)
-	set := object{"action": "set", "ips": []string{"192.168.1.10"}, "macs": []string{"02-01-02-03-04-05"}}
-	expect(t, post(a, "bypass", set, id, csrf), 200)
-	for _, bad := range []object{
-		{"action": "set", "ips": []string{}, "macs": nil},
-		{"action": "set", "ips": []string{"8.8.8.8"}, "macs": []string{}},
-		{"action": "set", "extra": string(bytes.Repeat([]byte{'a'}, 32768)), "ips": []string{}, "macs": []string{}},
-	} {
-		expect(t, post(a, "bypass", bad, id, csrf), 400)
-	}
-	got := expect(t, post(a, "bypass", object{"action": "list"}, id, csrf), 200)
-	if got["ips"].([]any)[0] != "192.168.1.10" || got["macs"].([]any)[0] != "02:01:02:03:04:05" {
-		t.Fatal("bypass not retained")
-	}
+	expect(t, post(a, "bypass", object{"action": "list"}, id, csrf), 400)
+	expect(t, post(a, "bypass", object{"action": "set", "ips": []string{"192.168.1.2"}, "macs": []string{}}, id, csrf), 400)
 }

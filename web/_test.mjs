@@ -176,22 +176,18 @@ test('Independent console offers confirmed upgrades and no network takeover',()=
   assert.doesNotMatch(run('softwarePanel()'),/data-action="installUpdate"/)
   assert.doesNotMatch(source,/applyDNS|undoDNS|dnsLink/)
 })
-test('Device exceptions require both lists, pause presets use the selected client and resume clears it',async()=>{
+test('Removed address exceptions stay absent while pause presets retain the selected client',async()=>{
   elements['#pause [name=target]']={value:'192.168.9.3'}
   await run(`(async()=>{
     lang='zh-Hans';tr=locales[lang]
-    const html=settings({sys:{},stats:{pauses:{all:100}},bypass:{ips:['192.168.9.3'],macs:['02:aa:bb:cc:dd:ee']}})
-    for(const value of ['dnsmasq','192.168.9.3','02:aa:bb:cc:dd:ee','5 分钟','30 分钟','60 分钟','data-action="resume"'])assert.ok(html.includes(value),value)
+    const html=settings({sys:{},stats:{pauses:{all:100}}})
+    for(const value of ['5 分钟','30 分钟','60 分钟','data-action="resume"'])assert.ok(html.includes(value),value)
     const before=mutate,previous=window.confirm
     const writes=[]
     try{
       mutate=(op,v)=>writes.push({op,v})
-      window.confirm=()=>false
-      await submitted('bypass',{ips:'192.168.9.3'})
-      assert.equal(writes.length,0)
+      assert.doesNotMatch(html,/DNS 绕过|bypassHint|name="ips"|name="macs"/)
       window.confirm=()=>true
-      await submitted('bypass',{ips:'192.168.9.3',macs:''})
-      assert.deepEqual(writes[0].v,{action:'set',ips:['192.168.9.3'],macs:[]})
       for(const minutes of [5,30,60]){
         await click('quickPause',String(minutes))
         assert.deepEqual(writes.at(-1).v,{seconds:minutes*60,device:'192.168.9.3'})

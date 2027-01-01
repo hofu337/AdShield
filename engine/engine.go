@@ -72,8 +72,7 @@ type Engine struct {
 type policy struct {
 	Protection    *Protection `json:"protection,omitempty"`
 	Tracking      *Tracking   `json:"tracking,omitempty"`
-	Bypass        bypassList
-	upstream      string // The administrator owns this setting, never imported from policy backups.
+	upstream      string      // The administrator owns this setting, never imported from policy backups.
 	Black         map[string]Rule
 	White         map[string]Rule
 	Feeds         []feed
@@ -121,7 +120,7 @@ func parseUpstream(s string, listen netip.AddrPort) (string, error) {
 	return s, err
 }
 func newPolicy() *policy {
-	return &policy{Bypass: bypassList{[]string{}, []string{}}, Black: map[string]Rule{}, White: map[string]Rule{}, Feeds: defaults()}
+	return &policy{Black: map[string]Rule{}, White: map[string]Rule{}, Feeds: defaults()}
 }
 func New(dir, upstream string) (*Engine, error) {
 	return newEngine(dir, upstream, false)
@@ -298,11 +297,6 @@ func (e *Engine) validate(p *policy) error {
 	if err := p.Tracking.prepare(); err != nil {
 		return err
 	}
-	bypass, err := p.Bypass.normalize()
-	if err != nil {
-		return err
-	}
-	p.Bypass = bypass
 	for _, m := range []map[string]Rule{p.Black, p.White} {
 		for name, r := range m {
 			if name == "" || name != r.Domain || host(name) != name || r.Batch == "" || len(r.Batch) > 64 || strings.ContainsAny(r.Batch, "\r\n\x00") || (r.Source != "manual" && r.Source != "subscription" && r.Source != "protected") || r.Source != "manual" && r.Subdomains {
@@ -410,8 +404,6 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		return e.protectionAction(data)
 	case "telemetry":
 		return e.telemetry(r.Action, data)
-	case "bypass":
-		return e.editBypass(r.Action, data)
 	case "rules":
 		return e.rules(r)
 	case "rule":
