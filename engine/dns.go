@@ -179,18 +179,6 @@ func blocked(q *dns.Msg) *dns.Msg {
 	return m
 }
 
-// Each upstream exchange owns a connected socket. Use a fresh ID on the wire and
-// verify the complete question before restoring the client ID.
-func (e *Engine) forward(q *dns.Msg, tcp bool, cacheClient, addr string) (*dns.Msg, string) {
-	if addr == "" {
-		return nil, "NO_UPSTREAM"
-	}
-	if k, ok := cacheKey(q, cacheClient, addr, tcp); ok {
-		return e.cache.Resolve(k, q, func(query *dns.Msg) (*dns.Msg, string) { return e.exchange(query, tcp, addr) }, func(m *dns.Msg) bool { return cacheAnswer(k, m) })
-	}
-	return e.exchange(q, tcp, addr)
-}
-
 func (e *Engine) exchange(q *dns.Msg, tcp bool, addr string) (*dns.Msg, string) {
 	// Bound repeated queries independently of which upstream is configured.
 	question := q.Question[0]

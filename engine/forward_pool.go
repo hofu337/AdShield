@@ -5,12 +5,14 @@ import (
 	"adshield/upstream"
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/miekg/dns"
 )
 
 type routes struct {
+	options atomic.Pointer[ResolverOptions]
 	sync.RWMutex
 	spec string
 	pool *upstream.Pool

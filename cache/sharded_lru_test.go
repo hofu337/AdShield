@@ -108,3 +108,21 @@ func TestSingleflightAndStale(t *testing.T) {
 		t.Fatal("refresh", loads.Load())
 	}
 }
+
+func TestPositiveTTLPolicy(t *testing.T) {
+	c := New()
+	defer c.Close()
+	k, q, m := fixture()
+	load := func(*dns.Msg) (*dns.Msg, string) { return m, "" }
+	accept := func(*dns.Msg) bool { return true }
+	k.MinTTL = 1200
+	out, _ := c.Resolve(k, q, load, accept)
+	if out.Answer[0].Header().Ttl != 1200 || m.Answer[0].Header().Ttl != 3 || c.get(k, time.Now().Add(600*time.Second)) == nil {
+		t.Fatal("minimum or shared mutation")
+	}
+	k.MinTTL, k.MaxTTL = 0, 1
+	out, _ = c.Resolve(k, q, load, accept)
+	if out.Answer[0].Header().Ttl != 1 || c.get(k, time.Now().Add(35*time.Second)) != nil {
+		t.Fatal("maximum or old generation hit")
+	}
+}
