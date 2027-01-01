@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -80,8 +81,8 @@ packages = {archive_name: gzip.compress(standalone.getvalue(), mtime=0), name: h
 try:
     source_paths = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
 except subprocess.CalledProcessError:
-    source_paths = __import__("json").loads(Path("SOURCE_FILES.json").read_text())
-source_paths = sorted(p for p in source_paths if p and Path(p).is_file())
+    source_paths = json.loads(Path("SOURCE_FILES.json").read_text())
+source_paths = sorted(p for p in source_paths if p and not Path(p).is_absolute() and ".." not in Path(p).parts and Path(p).is_file() and not Path(p).is_symlink())
 source = io.BytesIO()
 with tempfile.TemporaryDirectory() as vendor_dir:
     vendor = Path(vendor_dir) / "vendor"
@@ -95,7 +96,7 @@ with tempfile.TemporaryDirectory() as vendor_dir:
             info = tarfile.TarInfo(path)
             info.size, info.mode = len(content), 0o644
             tar.addfile(info, io.BytesIO(content))
-        manifest = __import__("json").dumps(source_paths).encode()
+        manifest = json.dumps(source_paths).encode()
         info = tarfile.TarInfo("SOURCE_FILES.json")
         info.size, info.mode = len(manifest), 0o644
         tar.addfile(info, io.BytesIO(manifest))

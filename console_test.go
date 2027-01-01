@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -189,5 +190,28 @@ func TestCrashRecoveryAndCheckpoints(t *testing.T) {
 	}
 	if exists(filepath.Join(a.dir, "pending.json")) {
 		t.Fatal("journal not finalized")
+	}
+}
+
+func TestLegacyPreferencesSanitizedOnLoad(t *testing.T) {
+	a := fixture(t)
+	before := a.cfg
+	raw := map[string]any{}
+	json.Unmarshal(enc(before), &raw)
+	raw["Models"] = []object{{"Key": "retired-test-value"}}
+	raw["diagnostic"] = "retired"
+	if err := atomicWrite(filepath.Join(a.dir, "admin.json"), enc(raw)); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := newApp(a.dir, a.actual, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.cfg.PasswordHash != before.PasswordHash || restored.cfg.DisableUpdateChecks != before.DisableUpdateChecks {
+		t.Fatal("preferences changed")
+	}
+	data, err := os.ReadFile(filepath.Join(a.dir, "admin.json"))
+	if err != nil || bytes.Contains(data, []byte("retired-test-value")) {
+		t.Fatal("removed preferences retained", err)
 	}
 }

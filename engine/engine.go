@@ -166,6 +166,13 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 		if err = e.validate(p); err != nil {
 			return nil, err
 		}
+		normalized, marshalErr := json.Marshal(p)
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		if err = writeAtomic(e.path("policy.json"), normalized); err != nil {
+			return nil, err
+		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}

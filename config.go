@@ -173,6 +173,11 @@ func newApp(dir string, s settings, service bool) (*app, error) {
 		return nil, errors.New("cannot load local encryption key")
 	}
 	a.actual = a.cfg.Settings
+	// Persist the current schema after a successful load. Deprecated fields,
+	// including removed integrations, are not retained in the active file.
+	if err = a.save(a.cfg); err != nil {
+		return nil, err
+	}
 	return a, nil
 }
 func (a *app) backup() snapshot { return snapshot{1, a.cfg.Settings, a.e.Backup()} }
