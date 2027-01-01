@@ -15,6 +15,7 @@ type target struct {
 	addr       string
 	serverName string
 	httpsURL   string
+	doq        bool
 	regions    []netip.Prefix
 }
 
@@ -63,7 +64,7 @@ func parse(s string) (target, error) {
 		}
 		s = rest
 	}
-	bad := errors.New("请填写 IP、IP 端点或附带固定 IP 的 TLS / HTTPS 地址")
+	bad := errors.New("请填写 IP、IP 端点或附带固定 IP 的 TLS / HTTPS / QUIC 地址")
 	var a netip.AddrPort
 	if ip, err := netip.ParseAddr(s); err == nil {
 		a = netip.AddrPortFrom(ip, 53)
@@ -71,7 +72,7 @@ func parse(s string) (target, error) {
 		a = v
 	} else {
 		u, err := url.Parse(s)
-		if err != nil || (u.Scheme != "tls" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") {
+		if err != nil || (u.Scheme != "tls" && u.Scheme != "https" && u.Scheme != "quic") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") {
 			return t, bad
 		}
 		host := u.Hostname()
@@ -87,6 +88,7 @@ func parse(s string) (target, error) {
 		} else if u.Fragment != "" {
 			return t, bad
 		}
+		t.doq = u.Scheme == "quic"
 		t.serverName = host
 		u.Fragment = ""
 		u.RawFragment = ""

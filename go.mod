@@ -6,6 +6,7 @@ go 1.27.5
 require (
 	github.com/AdguardTeam/urlfilter v0.23.4
 	github.com/miekg/dns v1.1.72
+	github.com/quic-go/quic-go v0.67.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.25.0

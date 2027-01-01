@@ -184,7 +184,7 @@ func (p *peer) query(ctx context.Context, q *dns.Msg, tcp bool, src netip.Prefix
 	}
 	for {
 		out.Id = dns.Id()
-		if p.http != nil {
+		if p.http != nil || p.doq {
 			out.Id = 0
 		}
 		m, err := p.exchange(ctx, out, tcp)

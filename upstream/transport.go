@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/quic-go/quic-go"
 )
 
 const (
@@ -41,6 +42,7 @@ type transport struct {
 	mu     sync.Mutex
 	closed bool
 	idle   []idleConn
+	conn   *quic.Conn
 }
 
 type idleConn struct {
@@ -83,6 +85,9 @@ func (t *transport) exchange(ctx context.Context, q *dns.Msg, tcp bool) (*dns.Ms
 	// Check again even when a live encrypted session is being reused.
 	if err := t.guard(t.addr); err != nil {
 		return nil, err
+	}
+	if t.doq {
+		return t.viaQUIC(ctx, q)
 	}
 	if t.http != nil {
 		return t.post(ctx, q)
@@ -194,6 +199,10 @@ func (t *transport) close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.closed = true
+	if t.conn != nil {
+		_ = t.conn.CloseWithError(0, "")
+		t.conn = nil
+	}
 	for _, c := range t.idle {
 		c.conn.NetConn().Close()
 	}
