@@ -2,7 +2,6 @@
 // All server-supplied text passes through esc(), textContent or a typed formatter.
 const $ = (q, el = document) => el.querySelector(q)
 const main = $('#main'), dialog = $('dialog'), nav = $('nav')
-const pages = ['home','black','white','subscriptions','logs']
 const languages = {
   'zh-Hans':'简体中文','zh-Hant':'繁體中文',en:'English',ja:'日本語',ko:'한국어',ru:'Русский',
   fr:'Français',de:'Deutsch',es:'Español',pt:'Português',it:'Italiano',ar:'العربية',hi:'हिन्दी',
@@ -13,7 +12,11 @@ const icons = {
   software:'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M12 17V7m-4 4 4-4 4 4',
   language:'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2C6.6 7 6.6 17 12 22c5.4-5 5.4-15 0-20Z',
   user:'M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0ZM4 21v-2a6 5 0 0 1 6-5h4a6 5 0 0 1 6 5v2',
-  home:'M3 10L12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+  home:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  toggleMenu:'M3 5h18M3 12h18M3 19h18',
+  chevron:'M6 9l6 6 6-6',
+  options:'M16 8a4 4 0 1 1-8 0a4 4 0 1 1 8 0M2 8h6M16 8h6M8 17a3 3 0 1 1-6 0a3 3 0 1 1 6 0M8 17h14',
+  filters:'M3 4h18v2l-7 7v6l-4 2v-8L3 6Z',
   eye:'M2 12C7 3 17 3 22 12 17 21 7 21 2 12ZM15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0',
   black:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M6 6l12 12',
   white:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M8 12l3 3 5-6',
@@ -118,11 +121,44 @@ function browserLanguage() {
   return 'en'
 }
 
+const groups={options:['settings'],filters:['black','white','subscriptions']}
+const collapsed=new Set()
+const small=()=>window.matchMedia?.('(max-width: 980px)').matches
+let compact=recall('compact')===true,drawer=false
+function updateMenu(){
+  const visible=!!auth&&(small()?drawer:!compact)
+  nav.hidden=!visible
+  document.body.classList.toggle('rail',visible)
+  $('#toggle')?.setAttribute('aria-expanded',String(visible))
+  if($('#scrim'))$('#scrim').hidden=!visible||!small()
+}
+function hideDrawer(){
+  if(drawer){drawer=false;updateMenu()}
+}
+window.addEventListener('resize',updateMenu)
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){hideMenu();hideDrawer();$('#toggle')?.focus()}
+})
 function header() {
-  $('#brand').innerHTML=icon('shield')+(lang.startsWith('zh')?t('brand').split(' ')[0]+' <b>AdShield</b>':'AdShield')
+  $('#brand').innerHTML='<img src="/logo.svg" alt="">'+(lang.startsWith('zh')?'<span>广告卫士</span>':'')+'<b>AdShield</b>'
   $('#tools').innerHTML=(auth?softwareButton():'')+['language',...(auth?['user']:[])].map(k=>`<button class="iconbtn" data-action="${k}" aria-label="${t(k)}" title="${t(k)}" aria-expanded="false">${icon(k)}</button>`).join('')
-  nav.hidden=!auth
-  nav.innerHTML=auth ? pages.map(k=>`<a href="#${k}" ${k===route?'aria-current="page"':''}>${icon(k)}${t(k)}</a>`).join(''):''
+  const toggle=$('#toggle')
+  if(toggle){
+    toggle.hidden=!auth
+    toggle.innerHTML=icon('toggleMenu')
+    toggle.setAttribute('aria-label',t('toggleMenu'))
+  }
+  const link=(key,sub=false)=>`<a href="#${key}" ${key===route?'aria-current="page"':''}>${sub?'':icon(key)}${t(key)}</a>`
+  const group=(key,items)=>{
+    if(items.includes(route))collapsed.delete(key)
+    const open=!collapsed.has(key)
+    return `<button data-action="group" data-id="${key}" aria-expanded="${open}" aria-controls="group-${key}">${icon(key)}${t(key)}${icon('chevron')}</button>
+      <div class="subnav" id="group-${key}" ${open?'':'hidden'}>${items.map(item=>link(item,true)).join('')}</div>`
+  }
+  nav.innerHTML=auth ? link('home')+Object.entries(groups).map(([k,v])=>group(k,v)).join('')+
+    link('logs')+`<button data-action="logout">${icon('logout')}${t('logout')}</button>`:''
+  drawer=false
+  updateMenu()
   document.body.classList.toggle('login',!auth)
   $('nav [aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'})
   document.title=(auth?t(route):t('login'))+' · '+t('brand')
@@ -246,7 +282,7 @@ function modal(title,html){
   if(!dialog.open) dialog.showModal()
 }
 dialog.onclose=()=>{dialog.innerHTML='';schedule()}
-function login(){
+function login(direct=false){
   hideMenu()
   clearTimeout(timer);ticket++;auth=null;state={};
   clearTimeout(softwareTimer);softwareTimer=null;softwareInfo=null;softwareRequest++
@@ -258,6 +294,7 @@ function login(){
     ${field('username','user','root','text','autocomplete="username" required')}
     ${field('password','pass','','password','autocomplete="current-password" required')}
     ${errBox}${submit('login')}</form></article>`
+  if(direct)main.innerHTML=`<article class="stack"><img class="logo" src="/logo.svg" alt=""><h1>${t('brand')}</h1>${btn('reopen','directLogin','primary')}</article>`
 }
 function passwordFields(enabled){
   const current=auth?.passwordEnabled?field('old','current','','password','autocomplete="current-password" required'):''
@@ -611,10 +648,10 @@ async function mutate(path,body){
 function confirmAction(key,detail=''){
   return window.confirm(t(key)+'?'+(detail?'\n'+detail:''))
 }
-function signout(){
+function signout(direct=false){
   history.replaceState(null,'',location.pathname)
   remember('signout',Date.now())
-  login()
+  login(direct)
 }
 async function restart(){
   if(!confirmAction('restart','AdShield'))return
@@ -650,8 +687,21 @@ async function click(action,id,el){
     el.setAttribute('aria-pressed',String(input.type==='text'))
     return
   }
+  if(action==='reopen'){auth=await api('session');return navigate()}
   if(!auth)return
   switch(action){
+    case 'toggleMenu':
+      if(small())drawer=!drawer
+      else remember('compact',compact=!compact)
+      return updateMenu()
+    case 'group':{
+      const panel=$('#group-'+id)
+      if(!panel)return
+      panel.hidden=!panel.hidden
+      el.setAttribute('aria-expanded',String(!panel.hidden))
+      if(panel.hidden)collapsed.add(id);else collapsed.delete(id)
+      return
+    }
     case 'changePassword':return modal('password',form('password',passwordFields(true)))
     case 'software':
       modal('software',softwarePanel())
@@ -663,7 +713,7 @@ async function click(action,id,el){
       softwareInfo={...softwareInfo,busy:true,message:t('updating')}
       showSoftware()
       return software('install',{version:id,confirm:true})
-    case 'logout': await api('logout');return signout()
+    case 'logout': await api('logout');return signout(!auth?.passwordEnabled)
     case 'close':return dialog.close()
     case 'refresh':return refresh()
     case 'logWhite':case 'logBlack':{
@@ -713,7 +763,7 @@ async function perform(el,fn){
 }
 document.addEventListener('click',e=>{
   const el=e.target.closest('button[data-action]')
-  if(!el){hideMenu();return}
+  if(!el){hideMenu();if(e.target.closest('a'))hideDrawer();return}
   const {action,id}=el.dataset
   perform(action==='pick'?null:el,()=>click(action,id,el))
 })

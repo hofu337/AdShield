@@ -1,15 +1,15 @@
 {
   "brand": "广告卫士 AdShield",
-  "home": "系统首页",
+  "home": "仪表盘",
   "black": "黑名单",
   "white": "白名单",
   "subscriptions": "规则订阅",
   "network": "网络",
-  "logs": "运行日志",
+  "logs": "查询日志",
   "language": "语言",
   "user": "用户名",
   "login": "登录",
-  "settings": "系统设置",
+  "settings": "常规",
   "password": "修改密码",
   "logout": "退出登录",
   "pass": "密码",
@@ -144,5 +144,9 @@
   "diagnostics": "导出脱敏诊断包",
   "minutes": "分钟",
   "bypassHint": "每行填写一个私网 IP 或 MAC 地址，合计最多 512 项。经 dnsmasq 转发时，通常只能看到转发器。只有能可靠识别原设备的地址时才会跳过过滤。",
-  "dedupRate": "去重率"
+  "dedupRate": "去重率",
+  "options": "设置",
+  "filters": "过滤器",
+  "toggleMenu": "展开或收起菜单",
+  "directLogin": "免密进入控制台"
 }

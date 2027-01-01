@@ -5,11 +5,11 @@
   "white": "Allowlist",
   "subscriptions": "Subscriptions",
   "network": "Network",
-  "logs": "Logs",
+  "logs": "Query log",
   "language": "Language",
   "user": "Username",
   "login": "Sign in",
-  "settings": "Settings",
+  "settings": "General",
   "password": "Change password",
   "logout": "Sign out",
   "pass": "Password",
@@ -144,5 +144,9 @@
   "diagnostics": "Export redacted diagnostics",
   "minutes": "min",
   "bypassHint": "One address per line. dnsmasq may hide the original device. Only visible, trusted IP or MAC addresses can match.",
-  "dedupRate": "Duplicate rate"
+  "dedupRate": "Duplicate rate",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

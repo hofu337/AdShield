@@ -32,7 +32,7 @@ test('20 complete dictionaries and all labels in the fixed menu',()=>{
     assert.ok(Object.values(dict).every(v=>typeof v==='string'&&v.trim()&&!/[<>"&]/.test(v)),code)
     run(`lang='${code}';tr=locales[lang];auth={username:'root'};route='home';header()`)
     const hrefs=Array.from(elements.nav.innerHTML.matchAll(/href="#(.*?)"/g),m=>m[1])
-    assert.deepEqual(hrefs,'home black white subscriptions logs'.split(' '))
+    assert.deepEqual(hrefs,'home settings black white subscriptions logs'.split(' '))
   }
 })
 test('Render all page templates and escape stored values',()=>{

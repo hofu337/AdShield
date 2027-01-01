@@ -144,5 +144,9 @@
   "diagnostics": "ส่งออกรายงานที่ปกปิดข้อมูลส่วนตัว",
   "minutes": "นาที",
   "bypassHint": "หนึ่งที่อยู่ต่อบรรทัด dnsmasq อาจซ่อนอุปกรณ์ ใช้ข้อยกเว้นได้เฉพาะ IP หรือ MAC ที่มองเห็นและเชื่อถือได้",
-  "dedupRate": "อัตราซ้ำ"
+  "dedupRate": "อัตราซ้ำ",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

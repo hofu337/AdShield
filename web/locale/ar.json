@@ -144,5 +144,9 @@
   "diagnostics": "تقرير تشخيص منقّح",
   "minutes": "دقيقة",
   "bypassHint": "عنوان واحد في كل سطر. قد يحجب dnsmasq هوية الجهاز، ولا ينطبق الاستثناء إلا على عنوان IP أو MAC موثوق وظاهر.",
-  "dedupRate": "نسبة التكرار"
+  "dedupRate": "نسبة التكرار",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

@@ -144,5 +144,9 @@
   "diagnostics": "Diagnostik tanpa identiti",
   "minutes": "min",
   "bypassHint": "Satu alamat setiap baris. dnsmasq mungkin menyembunyikan peranti. Hanya IP atau MAC yang kelihatan dan dipercayai boleh dipadankan.",
-  "dedupRate": "Kadar pendua"
+  "dedupRate": "Kadar pendua",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

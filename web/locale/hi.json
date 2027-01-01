@@ -144,5 +144,9 @@
   "diagnostics": "गोपनीय विवरण रहित रिपोर्ट",
   "minutes": "मिनट",
   "bypassHint": "हर पंक्ति में एक पता। dnsmasq डिवाइस छिपा सकता है। केवल दिखने वाले विश्वसनीय IP या MAC पर अपवाद लागू होंगे।",
-  "dedupRate": "डुप्लिकेट का अनुपात"
+  "dedupRate": "डुप्लिकेट का अनुपात",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

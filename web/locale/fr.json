@@ -144,5 +144,9 @@
   "diagnostics": "Diagnostic anonymisé",
   "minutes": "min",
   "bypassHint": "Une adresse par ligne. dnsmasq peut masquer le client. Seules les adresses IP ou MAC visibles et fiables sont prises en compte.",
-  "dedupRate": "Taux de doublons"
+  "dedupRate": "Taux de doublons",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

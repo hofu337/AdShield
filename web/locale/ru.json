@@ -144,5 +144,9 @@
   "diagnostics": "Обезличенная диагностика",
   "minutes": "мин",
   "bypassHint": "Один адрес в строке. dnsmasq может скрыть устройство. Исключения действуют только для видимых доверенных IP- или MAC-адресов.",
-  "dedupRate": "Доля дубликатов"
+  "dedupRate": "Доля дубликатов",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

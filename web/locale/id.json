@@ -144,5 +144,9 @@
   "diagnostics": "Diagnostik anonim",
   "minutes": "menit",
   "bypassHint": "Satu alamat per baris. dnsmasq dapat menyembunyikan perangkat. Hanya IP atau MAC tepercaya yang terlihat dapat dikecualikan.",
-  "dedupRate": "Rasio duplikat"
+  "dedupRate": "Rasio duplikat",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

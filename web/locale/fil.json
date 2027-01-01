@@ -144,5 +144,9 @@
   "diagnostics": "I-export ang pribadong ulat na walang pagkakakilanlan",
   "minutes": "min",
   "bypassHint": "Isang address bawat linya. Maaaring itago ng dnsmasq ang device. Kailangang nakikita at pinagkakatiwalaan ang IP o MAC.",
-  "dedupRate": "Bahagi ng mga duplikado"
+  "dedupRate": "Bahagi ng mga duplikado",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

@@ -144,5 +144,9 @@
   "diagnostics": "Diagnóstico anonimizado",
   "minutes": "min",
   "bypassHint": "Una dirección por línea. dnsmasq puede ocultar el dispositivo. Solo se aplican excepciones para IP o MAC visibles y fiables.",
-  "dedupRate": "Duplicados"
+  "dedupRate": "Duplicados",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }

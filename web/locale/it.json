@@ -144,5 +144,9 @@
   "diagnostics": "Diagnostica anonima",
   "minutes": "min",
   "bypassHint": "Un indirizzo per riga. dnsmasq può nascondere il dispositivo. Servono indirizzi IP o MAC visibili e affidabili.",
-  "dedupRate": "Duplicati"
+  "dedupRate": "Duplicati",
+  "options": "Settings",
+  "filters": "Filters",
+  "toggleMenu": "Toggle navigation",
+  "directLogin": "Open console without password"
 }
