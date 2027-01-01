@@ -130,7 +130,6 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 	}
 	a.cpu = usage()
 	a.e.Configure(a.cfg.Settings.Trial, a.cfg.Settings.Limit)
-	a.e.SetAdvisor(a.advise)
 	pipe := os.NewFile(3, "update-request")
 	if pipe == nil {
 		return errors.New("缺少更新控制通道")

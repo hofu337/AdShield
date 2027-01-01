@@ -1,20 +1,14 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
-	"github.com/miekg/dns"
 	"math"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
-	"time"
 )
 
 type cpuSample struct{ total, idle uint64 }
@@ -106,120 +100,8 @@ func (a *app) system() object {
 		cpu = max(0., 100-100*float64(u.idle-a.cpu.idle)/float64(u.total-a.cpu.total))
 	}
 	a.cpu = u
-	ai := "off"
-	for _, v := range c.Models {
-		if v.Enabled {
-			ai = v.Status
-			if ai == "ok" {
-				break
-			}
-		}
-	}
 	s := c.Settings
 
-	return object{"cpu": cpu, "memory": percent, "ramMB": ram, "diskMB": disk, "uptime": up, "started": a.started.Unix(), "os": osName(), "arch": runtime.GOARCH, "version": version, "network": network(), "dns": a.e.Running(), "ai": ai, "web": s.Web, "dnsAddr": s.DNS, "upstream": s.Upstream, "mode": s.Mode, "service": a.service, "refresh": s.Refresh, "trial": s.Trial, "logLimit": s.Limit, "autoStart": auto}
-}
-func probe(server string, timeout time.Duration) bool {
-	if server == "" {
-		return false
-	}
-	q := new(dns.Msg).SetQuestion("example.com.", dns.TypeA)
-	c := &dns.Client{Timeout: timeout}
-	ans, _, err := c.Exchange(q, server)
-	if err != nil || ans == nil || !ans.Response || ans.Rcode != dns.RcodeSuccess || ans.Truncated || len(ans.Question) != 1 || ans.Question[0] != q.Question[0] {
-		return false
-	}
-	for _, rr := range ans.Answer {
-		if a, ok := rr.(*dns.A); ok && !a.A.IsUnspecified() {
-			return true
-		}
-	}
-	return false
-}
-func (a *app) diagnose(b []byte) (any, error) {
-	select {
-	case a.diagnostic <- struct{}{}:
-		defer func() { <-a.diagnostic }()
-	default:
-		return nil, conflict
-	}
-	var req struct{ Servers []string }
-	if json.Unmarshal(b, &req) != nil || len(req.Servers) > 6 {
-		return nil, bad
-	}
-	a.mu.Lock()
-	s := a.cfg.Settings
-	a.mu.Unlock()
-	servers := []string{a.actual.DNS, s.Upstream}
-	seen := map[string]bool{a.actual.DNS: true, s.Upstream: true}
-	for _, v := range req.Servers {
-		if ip, err := netip.ParseAddr(v); err == nil {
-			v = netip.AddrPortFrom(ip, 53).String()
-		}
-		if _, ok := address(v, false); !ok {
-			return nil, bad
-		}
-		if !seen[v] {
-			servers = append(servers, v)
-			seen[v] = true
-		}
-	}
-	hardware := a.networkHardware()
-	ports := hardware["interfaces"].([]networkPort)
-	resolv, _ := os.ReadFile("/etc/resolv.conf")
-	v4 := familyInfo(ports, string(resolv), proc("net/route"), false)
-	v6 := familyInfo(ports, string(resolv), proc("net/ipv6_route"), true)
-	results := make([]object, len(servers))
-	var wg sync.WaitGroup
-	wg.Go(func() { a.testFamily(&v4, dns.TypeA) })
-	wg.Go(func() { a.testFamily(&v6, dns.TypeAAAA) })
-	for i, server := range servers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var total time.Duration
-			n := 0
-			for j := 0; j < 3; j++ {
-				start := time.Now()
-				var ok bool
-				if i == 0 {
-					m, _ := a.e.DiagnosticQuery(false, dns.TypeA, 2*time.Second)
-					ok = diagnosticAddress(m, false)
-				} else if i == 1 {
-					ok = diagnosticAddress(a.e.ProbeUpstream(), false)
-				} else {
-					ok = probe(server, 2*time.Second)
-				}
-				if ok {
-					total += time.Since(start)
-					n++
-				}
-			}
-			var ms any
-			if n > 0 {
-				ms = math.Round(float64(total)/float64(n)/10000) / 100
-			}
-			results[i] = object{"server": server, "ms": ms, "success": n * 100 / 3, "loss": 100 - n*100/3}
-		}()
-	}
-	wg.Wait()
-	issues := []string{}
-	if !network() {
-		issues = append(issues, "network_down")
-	}
-	if !a.e.Running() || results[0]["success"] != 100 {
-		issues = append(issues, "dns_failed")
-	}
-	if results[1]["success"] != 100 {
-		issues = append(issues, "upstream_failed")
-	}
-	if s.DNS == s.Upstream || s.Upstream == a.actual.DNS {
-		issues = append(issues, "loop")
-	}
-	if s.DNS != a.actual.DNS && (!available("tcp", s.DNS) || !available("udp", s.DNS)) || s.Web != a.actual.Web && !available("tcp", s.Web) {
-		issues = append(issues, "port_conflict")
-	}
-	a.e.Log("network", fmt.Sprintf("DNS probe %d servers %v", len(results), issues))
-	return object{"results": results, "issues": issues, "hardware": hardware, "ipv4": v4, "ipv6": v6}, nil
+	return object{"cpu": cpu, "memory": percent, "ramMB": ram, "diskMB": disk, "uptime": up, "started": a.started.Unix(), "os": osName(), "arch": runtime.GOARCH, "version": version, "network": network(), "dns": a.e.Running(), "web": s.Web, "dnsAddr": s.DNS, "upstream": s.Upstream, "mode": s.Mode, "service": a.service, "refresh": s.Refresh, "trial": s.Trial, "logLimit": s.Limit, "autoStart": auto}
 }
 func exists(file string) bool { _, err := os.Stat(file); return err == nil }

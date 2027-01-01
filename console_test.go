@@ -78,19 +78,15 @@ func TestDashboardAndResponseErrors(t *testing.T) {
 	query := object{"period": "24h", "region": "all"}
 	expect(t, post(a, "dashboard", query, "", ""), 401)
 	expect(t, post(a, "dashboard", query, id, ""), 403)
-	expect(t, post(a, "dashboard", object{"period": "invalid"}, id, csrf), 400)
 	combined := expect(t, post(a, "dashboard", query, id, csrf), 200)
-	for _, pair := range [][2]string{{"stats", "stats"}, {"history", "trend"}} {
-		other := expect(t, post(a, pair[1], query, id, csrf), 200)
-		if !bytes.Equal(enc(combined[pair[0]]), enc(other)) {
-			t.Fatalf("different %s", pair[0])
-		}
+	if !bytes.Equal(enc(combined["stats"]), enc(expect(t, post(a, "stats", query, id, csrf), 200))) {
+		t.Fatal("counter mismatch")
 	}
 	if combined["sys"].(map[string]any)["version"] != version {
 		t.Fatal("wrong system version")
 	}
-	if expect(t, post(a, "clientRules", object{"action": "list"}, id, csrf), 200) == nil {
-		t.Fatal("null client rules")
+	for _, op := range []string{"clientRules", "observe", "trend", "diagnose", "model", "models"} {
+		expect(t, post(a, op, object{}, id, csrf), 400)
 	}
 	w := httptest.NewRecorder()
 	send(w, 200, object{"unsupported": make(chan int)})

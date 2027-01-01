@@ -304,17 +304,11 @@ func (a *app) handler() http.Handler {
 func (a *app) action(op string, b []byte) (any, error) {
 	switch op {
 	case "dashboard":
-		// One authenticated round trip for each refresh. Keep individual APIs for
-		// older clients and use the same filters and validation as the trend view.
-		history, err := a.e.Action("trend", b)
-		if err != nil {
-			return nil, err
-		}
 		stats, err := a.e.Action("stats", nil)
 		if err != nil {
 			return nil, err
 		}
-		return object{"sys": a.system(), "stats": stats, "history": history}, nil
+		return object{"sys": a.system(), "stats": stats}, nil
 	case "system":
 		return a.system(), nil
 	case "settings", "restore", "rollback":
@@ -323,10 +317,6 @@ func (a *app) action(op string, b []byte) (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.backup(), nil
-	case "models":
-		return a.modelList(), nil
-	case "model":
-		return a.modelAction(b)
 	case "software":
 		return a.softwareAction(b)
 	case "diagnostics":
@@ -343,8 +333,6 @@ func (a *app) action(op string, b []byte) (any, error) {
 			return nil, bad
 		}
 		return nil, nil
-	case "diagnose":
-		return a.diagnose(b)
 	case "restart":
 		if !a.service {
 			return nil, bad
@@ -356,7 +344,7 @@ func (a *app) action(op string, b []byte) (any, error) {
 			}
 		})
 		return nil, nil
-	case "bypass", "clientRules", "pause", "rules", "rule", "stats", "observe", "trend", "subscriptions", "subscription", "logs", "clearLogs":
+	case "bypass", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
 		return a.e.Action(op, b)
 	}
 	return nil, bad
