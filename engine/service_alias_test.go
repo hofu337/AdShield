@@ -16,20 +16,17 @@ func TestServiceAliasProtection(t *testing.T) {
 		chainMessage(t, dns.TypeHTTPS, binding),
 		chainMessage(t, dns.TypeSVCB, "store.example.org. 60 IN CNAME edge.example.net.", "edge.example.net. 60 IN SVCB 0 ads.example.net."),
 	} {
-		d := p.aliasDecision(m, 1, clientRules{})
+		d := p.aliasDecision(m, 1)
 		if !d.block || d.alias != "ads.example.net" || positiveAddress(m) {
 			t.Fatalf("bad evidence %+v", d)
 		}
-		if p.aliasDecision(m, 1, clientRules{Allow: []string{"ads.example.net"}}).block {
-			t.Fatal("per-client exception")
-		}
 		p.White["store.example.org"] = Rule{Domain: "store.example.org", Enabled: true}
-		if p.aliasDecision(m, 1, clientRules{}).block {
+		if p.aliasDecision(m, 1).block {
 			t.Fatal("global exception")
 		}
 		delete(p.White, "store.example.org")
 		m.Truncated = true
-		if p.aliasDecision(m, 1, clientRules{}).block {
+		if p.aliasDecision(m, 1).block {
 			t.Fatal("partial reply")
 		}
 	}
@@ -40,7 +37,7 @@ func TestServiceAliasProtection(t *testing.T) {
 		chainMessage(t, dns.TypeCNAME, alias, "ads.example.net. 60 IN CNAME store.example.org."),
 		chainMessage(t, dns.TypeHTTPS, alias, "ads.example.net. 60 IN HTTPS 0 login.example.org."),
 	} {
-		if p.aliasDecision(m, 1, clientRules{}).block {
+		if p.aliasDecision(m, 1).block {
 			t.Fatal("ambiguous/ignored path", m)
 		}
 	}

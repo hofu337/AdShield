@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -262,12 +263,15 @@ func (a *app) handler() http.Handler {
 			}
 		}
 		var limit int64 = 4096
-		if op == "restore" || op == "rule" || op == "bypass" {
+		if op == "restore" || op == "rule" || op == "telemetry" || op == "protection" {
 			if !a.authenticate(w, r, ip, op, nil) {
 				return
 			}
 			limit = 2 << 20
-			if op == "bypass" {
+			if op == "protection" {
+				limit = 256 << 10
+			}
+			if op == "telemetry" {
 				limit = 32 << 10
 			}
 			if op == "restore" {
@@ -285,14 +289,19 @@ func (a *app) handler() http.Handler {
 		auditOp = auditOperation(op, b)
 		result, err := a.action(op, b)
 		if err != nil {
-			switch err.Error() {
-			case "invalid":
+			switch {
+			case errors.Is(err, syscall.EADDRINUSE):
+				fail(w, 409, "listenConflict")
+			case errors.Is(err, errProtocolCertificate):
+				fail(w, 400, "tlsMissing")
+			case err.Error() == "invalid":
 				fail(w, 400, "invalid")
-			case "conflict":
+			case err.Error() == "conflict":
 				fail(w, 409, "conflict")
 			default:
 				fail(w, 500, "failed")
 			}
+
 			return
 		}
 		if result == nil {
@@ -304,17 +313,15 @@ func (a *app) handler() http.Handler {
 func (a *app) action(op string, b []byte) (any, error) {
 	switch op {
 	case "dashboard":
-		// One authenticated round trip for each refresh. Keep individual APIs for
-		// older clients and use the same filters and validation as the trend view.
-		history, err := a.e.Action("trend", b)
-		if err != nil {
-			return nil, err
-		}
 		stats, err := a.e.Action("stats", nil)
 		if err != nil {
 			return nil, err
 		}
-		return object{"sys": a.system(), "stats": stats, "history": history}, nil
+		var req struct{ Hours int }
+		if json.Unmarshal(b, &req) != nil {
+			return nil, bad
+		}
+		return object{"sys": a.system(), "stats": stats, "metrics": a.e.Metrics(req.Hours)}, nil
 	case "system":
 		return a.system(), nil
 	case "settings", "restore", "rollback":
@@ -323,10 +330,12 @@ func (a *app) action(op string, b []byte) (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.backup(), nil
-	case "models":
-		return a.modelList(), nil
-	case "model":
-		return a.modelAction(b)
+	case "dhcp":
+		return a.dhcpAction(b)
+	case "protocols":
+		return a.protocolAction(b)
+	case "resolver":
+		return a.resolverAction(b)
 	case "software":
 		return a.softwareAction(b)
 	case "diagnostics":
@@ -343,8 +352,6 @@ func (a *app) action(op string, b []byte) (any, error) {
 			return nil, bad
 		}
 		return nil, nil
-	case "diagnose":
-		return a.diagnose(b)
 	case "restart":
 		if !a.service {
 			return nil, bad
@@ -356,7 +363,7 @@ func (a *app) action(op string, b []byte) (any, error) {
 			}
 		})
 		return nil, nil
-	case "bypass", "clientRules", "pause", "rules", "rule", "stats", "observe", "trend", "subscriptions", "subscription", "logs", "clearLogs":
+	case "protection", "telemetry", "pause", "rules", "rule", "stats", "subscriptions", "subscription", "logs", "clearLogs":
 		return a.e.Action(op, b)
 	}
 	return nil, bad

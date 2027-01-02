@@ -17,7 +17,7 @@ func TestCacheTTLAndScope(t *testing.T) {
 		t.Fatal("normal query skipped")
 	}
 	if _, ok := cacheKey(q, "", upstream, false); ok {
-		t.Fatal("diagnostic cached")
+		t.Fatal("excluded query cached")
 	}
 	for _, mutate := range []func(*dns.Msg){
 		func(x *dns.Msg) { x.SetEdns0(1232, true) },
@@ -111,7 +111,7 @@ func cacheUpstream(t testing.TB) (string, *atomic.Int32) {
 	return pc.LocalAddr().String(), count
 }
 
-func TestCacheLivePolicyAndProbes(t *testing.T) {
+func TestCacheLivePolicy(t *testing.T) {
 	addr, calls := cacheUpstream(t)
 	e := fresh(t)
 	e.SetUpstream(addr)
@@ -151,9 +151,6 @@ func TestCacheLivePolicyAndProbes(t *testing.T) {
 	query("example.com.", dns.TypeA, false)
 	if calls.Load() != 2 {
 		t.Fatal("cache misses", calls.Load())
-	}
-	if m, _ := e.DiagnosticQuery(false, dns.TypeA, time.Second); m == nil || calls.Load() != 3 {
-		t.Fatal("diagnostic did not reach upstream")
 	}
 	if s := e.summary().(map[string]any); s["requests"] != uint64(6) || s["total"] != uint64(2) {
 		t.Fatal("cache bypassed accounting", s)

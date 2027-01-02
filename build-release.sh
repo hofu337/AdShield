@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 cd "$(dirname "$0")"
-version=${1:-4.0.0}
+version=${1:-4.0.1}
 [ "$#" -le 1 ] && [ "$version" = "$(sed -n 's/^const version = "\([0-9.]*\)"$/\1/p' main.go)" ] ||
     { echo '版本必须与程序一致' >&2; exit 1; }
 out="release-$version"
@@ -18,7 +18,7 @@ verify() {
 [ ! -L "$out" ] || exit 1
 mkdir -p "$out"
 # Publish only known outputs. Never glob or remove other release directories.
-set -- "adshield-$version-linux-arm64.tar.gz" "AdShield-$version-linux-arm64.run" SHA256SUMS
+set -- "adshield-$version-linux-arm64" "adshield-$version-source.tar.gz" "adshield-$version-linux-arm64.tar.gz" "AdShield-$version-linux-arm64.run" SHA256SUMS
 for f do
     [ ! -L "$out/$f" ] && { [ ! -e "$out/$f" ] || [ -f "$out/$f" ]; } || exit 1
 done

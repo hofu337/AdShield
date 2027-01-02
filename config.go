@@ -29,10 +29,11 @@ type settings struct {
 	Limit      int    `json:"logLimit"`
 }
 type config struct {
+	Protocols           *protocolConfig `json:",omitempty"`
+	Resolver            *resolverConfig `json:",omitempty"`
 	Settings            settings
 	PasswordHash        string
 	DisableUpdateChecks bool
-	Models              []model
 }
 type snapshot struct {
 	Version  int
@@ -40,23 +41,21 @@ type snapshot struct {
 	Policy   json.RawMessage
 }
 type app struct {
-	dir        string
-	e          *engine.Engine
-	started    time.Time
-	actual     settings
-	service    bool
-	restart    chan struct{}
-	key        []byte
-	mu         sync.Mutex
-	cfg        config
-	auth       sync.Mutex
-	sessions   map[string]session
-	limits     map[string]throttle
-	models     sync.Mutex
-	advice     adviceCache // protected by models, never persisted
-	diagnostic chan struct{}
-	cpu        cpuSample
-	software   softwareState
+	encrypted protocolSet
+	dir       string
+	e         *engine.Engine
+	started   time.Time
+	actual    settings
+	service   bool
+	restart   chan struct{}
+	key       []byte
+	mu        sync.Mutex
+	cfg       config
+	auth      sync.Mutex
+	sessions  map[string]session
+	limits    map[string]throttle
+	cpu       cpuSample
+	software  softwareState
 }
 
 var bad = errors.New("invalid")
@@ -132,7 +131,7 @@ func newApp(dir string, s settings, service bool) (*app, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	a := &app{dir: dir, started: time.Now(), restart: make(chan struct{}, 1), service: service, sessions: map[string]session{}, limits: map[string]throttle{}, diagnostic: make(chan struct{}, 1)}
+	a := &app{dir: dir, started: time.Now(), restart: make(chan struct{}, 1), service: service, sessions: map[string]session{}, limits: map[string]throttle{}}
 	file := filepath.Join(dir, "admin.json")
 	raw, err := os.ReadFile(file)
 	if os.IsNotExist(err) {
@@ -154,14 +153,19 @@ func newApp(dir string, s settings, service bool) (*app, error) {
 	}
 	a.cfg.Settings.Web = s.Web
 	a.cfg.Settings.DNS = s.DNS
-	a.cfg.Settings.Upstream = s.Upstream
+	if a.cfg.Resolver == nil || s.Upstream != "" {
+		a.cfg.Settings.Upstream = s.Upstream
+	}
+	if a.cfg.Resolver != nil && !a.cfg.Resolver.Valid() {
+		return nil, bad
+	}
 	a.cfg.Settings.Mode = "external"
 	if !a.cfg.Settings.valid() {
 		return nil, bad
 	}
 	keyFile := filepath.Join(dir, "secret.key")
 	a.key, err = os.ReadFile(keyFile)
-	if os.IsNotExist(err) && len(a.cfg.Models) == 0 {
+	if os.IsNotExist(err) {
 		a.key = randomBytes(32)
 		err = atomicWrite(keyFile, a.key)
 	}
@@ -169,6 +173,11 @@ func newApp(dir string, s settings, service bool) (*app, error) {
 		return nil, errors.New("cannot load local encryption key")
 	}
 	a.actual = a.cfg.Settings
+	// Persist the current schema after a successful load. Deprecated fields,
+	// including removed integrations, are not retained in the active file.
+	if err = a.save(a.cfg); err != nil {
+		return nil, err
+	}
 	return a, nil
 }
 func (a *app) backup() snapshot { return snapshot{1, a.cfg.Settings, a.e.Backup()} }

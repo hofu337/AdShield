@@ -20,6 +20,7 @@ const (
 )
 
 type Key struct {
+	MinTTL, MaxTTL      uint32
 	Name, ECS, Upstream string
 	Type, UDP           uint16
 	TCP                 bool
@@ -97,7 +98,10 @@ func (c *Cache) put(k Key, m *dns.Msg, now time.Time) {
 		dst, limit = n, NegativeLimit/len(c.neg)
 		stale = 0
 	case dns.RcodeSuccess:
-		ttl = 300
+		ttl = k.MaxTTL
+		if ttl == 0 {
+			ttl = max(300, k.MinTTL)
+		}
 		if len(m.Answer) == 0 {
 			ttl = 0
 			for _, r := range m.Ns {
@@ -159,7 +163,7 @@ type result struct {
 }
 
 func (c *Cache) fetch(k Key, q *dns.Msg, load Load, valid func(*dns.Msg) bool) (*dns.Msg, string) {
-	key := fmt.Sprintf("%q/%d/%q/%q/%d/%t", k.Name, k.Type, k.ECS, k.Upstream, k.UDP, k.TCP)
+	key := fmt.Sprintf("%q/%d/%q/%q/%d/%t/%d/%d", k.Name, k.Type, k.ECS, k.Upstream, k.UDP, k.TCP, k.MinTTL, k.MaxTTL)
 	v, _, _ := c.group.Do(key, func() (any, error) {
 		now := time.Now()
 		if a := c.get(k, now); a != nil && now.Before(a.expires) {
@@ -167,6 +171,20 @@ func (c *Cache) fetch(k Key, q *dns.Msg, load Load, valid func(*dns.Msg) bool) (
 		}
 		m, fail := load(q)
 		if fail == "" && m != nil && valid(m) {
+			// Never alter NXDOMAIN, NODATA, zero TTL or authenticated data.
+			if (k.MinTTL != 0 || k.MaxTTL != 0) && m.Rcode == dns.RcodeSuccess && !m.AuthenticatedData && len(m.Answer) > 0 {
+				m = m.Copy()
+				for _, r := range m.Answer {
+					h := r.Header()
+					if h.Ttl == 0 {
+						continue
+					}
+					h.Ttl = max(h.Ttl, k.MinTTL)
+					if k.MaxTTL != 0 {
+						h.Ttl = min(h.Ttl, k.MaxTTL)
+					}
+				}
+			}
 			c.put(k, m, time.Now())
 		}
 		return result{m, fail}, nil

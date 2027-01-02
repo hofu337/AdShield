@@ -46,9 +46,6 @@ func TestLocalRules(t *testing.T) {
 			t.Fatal(n)
 		}
 	}
-	if p.clientDecision("ad.ok.example.com", 1, clientRules{Deny: []string{"ad.ok.example.com"}}).block {
-		t.Fatal("device deny bypassed inherited allow")
-	}
 }
 
 func TestLocalFailClosed(t *testing.T) {
@@ -61,8 +58,8 @@ func TestLocalFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	if _, _, err := e.ReloadLocalRules(dir); err == nil || e.live.Load().Auto || len(e.live.Load().Feeds) != 0 {
-		t.Fatal("standalone core needs explicit rules, no observers or feeds")
+	if _, _, err := e.ReloadLocalRules(dir); err == nil || len(e.live.Load().Feeds) != 0 {
+		t.Fatal("standalone core needs explicit rules, no feeds")
 	}
 	if err = e.startAt("127.0.0.1:0"); err != invalid {
 		t.Fatal("missing local files must prevent listening", err)

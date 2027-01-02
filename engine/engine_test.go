@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -97,74 +96,6 @@ func TestActionsAndAtomicity(t *testing.T) {
 		t.Fatal("lost rule")
 	}
 }
-func TestObserverEvidenceAndUndo(t *testing.T) {
-	e := fresh(t)
-	p := e.live.Load().clone()
-	p.Feeds = []feed{{Enabled: true, idx: makeIndex([]string{"ads.domain.test", "login.domain.test", "foo.domain.test", "video.domain.test"})}}
-	p.reindex()
-	e.live.Store(p)
-	now := time.Now()
-	for _, n := range []string{"ads.domain.test", "login.domain.test", "unknown.test", "accounts.google.com", "foo.domain.test", "ads.domain.test", "video.domain.test"} {
-		d := p.decide(n, now.Unix())
-		if d.block != (n == "ads.domain.test" || n == "foo.domain.test") {
-			t.Fatal("protection", n)
-		}
-		e.account(now, "192.168.7.7", n, true, d, "")
-	}
-	e.flushLearned()
-	live := e.live.Load()
-	if len(live.Black) != 1 || len(live.White) != 1 || live.Black["ads.domain.test"].Subdomains || live.White["accounts.google.com"].Source != "protected" {
-		t.Fatal("incorrect automatic rule")
-	}
-	b := e.summary().(map[string]any)["observe"].(batch)
-	if b.AddedWhite != 1 || b.AddedBlack != 1 || b.Duplicates != 1 || b.Pending != 3 {
-		t.Fatal(b)
-	}
-	send(t, e, "observe", `{"action":"undo"}`)
-	if p := e.live.Load(); len(p.Black)+len(p.White) != 0 {
-		t.Fatal("undo")
-	}
-}
-func TestObserverTime(t *testing.T) {
-	e := fresh(t)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	n := time.Now().Unix()
-	e.capture(n, "127.0.0.1", "ads.site.test", decision{})
-	e.capture(n+59, "127.0.0.1", "ads.site.test", decision{})
-	e.capture(n+59, "127.0.0.1", "admin.site.test", decision{hit: "manual"})
-	e.tickLocked(n + 60)
-	if e.observe.Active || e.observe.Last != n || e.observe.seen != nil {
-		t.Fatal("idle timeout")
-	}
-	for i := 0; i < 600; i += 50 {
-		e.capture(n+61+int64(i), "127.0.0.1", fmt.Sprintf("test%d.site.test", i), decision{})
-	}
-	e.tickLocked(n + 661)
-	if e.observe.Active {
-		t.Fatal("batch timeout")
-	}
-}
-func TestAdvice(t *testing.T) {
-	e := fresh(t)
-	got := make(chan []string, 1)
-	e.SetAdvisor(func(in []string) string { got <- in; return "ad" })
-	for _, name := range []string{"ads.example.com", "private.local", "pay.test", "login.example.com", "ads.home.arpa", "candidate.test"} {
-		e.account(time.Now(), "127.0.0.1", name, true, decision{}, "")
-	}
-	send(t, e, "observe", `{"action":"stop"}`)
-	select {
-	case names := <-got:
-		if !slices.Equal(names, []string{"ads.example.com"}) {
-			t.Fatal(names)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timeout")
-	}
-	if len(e.live.Load().Black) != 0 {
-		t.Fatal("AI created a rule")
-	}
-}
 func TestFeedSecurityAndCache(t *testing.T) {
 	e := fresh(t)
 	for _, ip := range []string{"127.0.0.1", "169.254.169.254", "10.0.0.2", "192.168.30.3", "100.64.0.1", "::1", "fc00::1", "::ffff:127.0.0.1", "64:ff9b::a00:1"} {
@@ -212,18 +143,6 @@ func TestStatsAndLogs(t *testing.T) {
 		t.Fatal("logs")
 	}
 	e.account(time.Now(), "127.0.0.1", "ads.test.cn", true, decision{block: true}, "")
-	send(t, e, "browserHit", `{"count":5,"device":"127.0.0.1"}`)
-	for _, period := range []string{"live", "24h", "7d", "30d"} {
-		out := send(t, e, "trend", fmt.Sprintf(`{"period":"%s","device":"127.0.0.1","region":"all"}`, period)).(map[string]any)["points"].([]point)
-		var a, b uint64
-		for _, p := range out {
-			a += p.DNS
-			b += p.Browser
-		}
-		if a != 1 || b != 5 {
-			t.Fatal("trend", a, b)
-		}
-	}
 	e.Close()
 	e2, err := New(e.dir, "192.0.2.15:53")
 	if err != nil {
@@ -231,7 +150,7 @@ func TestStatsAndLogs(t *testing.T) {
 	}
 	defer e2.Close()
 	s := e2.summary().(map[string]any)
-	if s["total"] != uint64(1) || s["browser"] != uint64(5) {
+	if s["total"] != uint64(1) {
 		t.Fatal("persistence")
 	}
 }
@@ -479,51 +398,6 @@ func TestSearchHitsAndPagination(t *testing.T) {
 		t.Fatal("negative offset")
 	}
 }
-func TestDeviceAndAuto(t *testing.T) {
-	e := fresh(t)
-	send(t, e, "observe", `{"action":"auto","auto":false}`)
-	send(t, e, "observe", `{"action":"device","device":"192.168.1.2"}`)
-	capture := func(ip string) { e.account(time.Now(), ip, "ads.example.com", true, decision{}, "") }
-	capture("192.168.1.2")
-	send(t, e, "observe", `{"action":"start"}`)
-	send(t, e, "observe", `{"action":"mark"}`)
-	capture("192.168.1.3")
-	b := e.summary().(map[string]any)["observe"].(batch)
-	if b.Captured != 0 || !b.Active || b.Auto {
-		t.Fatal(b)
-	}
-	capture("192.168.1.2")
-	send(t, e, "observe", `{"action":"stop"}`)
-	b = e.summary().(map[string]any)["observe"].(batch)
-	if b.Captured != 1 || b.Active || b.Pending != 1 {
-		t.Fatal(b)
-	}
-}
-
-func TestClientEvidence(t *testing.T) {
-	e := fresh(t)
-	now := time.Now()
-	check := func(local, filtered, blocked int64) {
-		t.Helper()
-		s := e.summary().(map[string]any)
-		if s["lastClientDNS"] != filtered || s["lastClientBlock"] != blocked || s["lastLocalDNS"] != local {
-			t.Fatal(s)
-		}
-	}
-	e.stats.Requests = 321
-	e.stats.Total = 30
-	check(0, 0, 0)
-	e.account(now, "127.0.0.1", "example.org", true, decision{}, "")
-	e.account(now, "::1", "example.org", true, decision{}, "")
-	e.account(now, "192.168.1.10", "example.org", false, decision{}, "")
-	e.account(now, "192.168.1.11", "example.org", true, decision{}, "TRANSPORT")
-	check(now.Unix(), 0, 0)
-	e.account(now, "192.168.1.12", "example.org", true, decision{}, "")
-	check(now.Unix(), now.Unix(), 0)
-	e.account(now, "fd00::2", "ads.example.org", true, decision{block: true}, "")
-	check(now.Unix(), now.Unix(), now.Unix())
-}
-
 func TestScopedExceptionsAndMirrorIsolation(t *testing.T) {
 	e := fresh(t)
 	p := e.live.Load().clone()
@@ -548,9 +422,6 @@ func TestScopedExceptionsAndMirrorIsolation(t *testing.T) {
 			if d := p.decide(name, 1); d.block != want {
 				t.Fatalf("%s: %+v", name, d)
 			}
-		}
-		if p.clientDecision("choice.example.net", 1, clientRules{Deny: []string{"choice.example.net"}}).block {
-			t.Fatal("device deny beat @@")
 		}
 		if p.Feeds[0].Duplicates != 1 || p.Feeds[0].ValidRules != 3 || p.Feeds[0].DedupRate != 1.0/3.0 {
 			t.Fatal("wrong dedup metrics")

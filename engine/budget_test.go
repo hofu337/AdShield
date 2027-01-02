@@ -134,3 +134,18 @@ func TestHaGeZiWholeSnapshots(t *testing.T) {
 	}
 	t.Logf("Pro restart elapsed=%s resident/peak=%d", time.Since(start), residentBytes())
 }
+
+func TestMixedAndConditionalBudget(t *testing.T) {
+	e := fresh(t)
+	f := defaults()[0]
+	f.idx, f.ETag, f.Tier = new(index), "etag", "Pro"
+	e.ruleBudget = 1
+	if choices := e.candidates(f); len(choices) != 1 || choices[0].name != "Pro" {
+		t.Fatal("conditional revalidation unavailable", choices)
+	}
+	raw := bytes.Repeat([]byte("||ordinary.example.org^\n"), 120000)
+	raw = append(raw, []byte("||ad.example.org^\n@@||allowed.example.org^\n")...)
+	if pairedCandidates(raw, false) != 2 || pairedCandidates(raw, true) != 1 {
+		t.Fatal("incorrect candidate memory count")
+	}
+}

@@ -1,0 +1,31 @@
+{
+  "startUTC": "2027-01-01T23:48:40Z",
+  "endUTC": "2027-01-02T00:18:40Z",
+  "version": "4.0.1",
+  "elapsedSeconds": 1800.011,
+  "cycles": 120,
+  "checks": 6720,
+  "passed": 6720,
+  "failed": 0,
+  "restarts": 0,
+  "counterDelta": {
+    "requests": 6720,
+    "total": 3840,
+    "allowed": 0,
+    "unmatched": 2880,
+    "excluded": 0
+  },
+  "configuration": "本机测试实例使用系统已有 DNS 及备用上游",
+  "openwrt": {
+    "version": "4.0.1",
+    "os": "OpenWrt 24.10.5 r29087-d9c5716d1d",
+    "arch": "arm64",
+    "passwordPreserved": true,
+    "listsPreserved": true,
+    "preferencesPreserved": true,
+    "subscriptionsPreserved": true,
+    "retiredEndpointAbsent": true,
+    "queryChecks": 40,
+    "queryChecksPassed": 40
+  }
+}

@@ -75,7 +75,7 @@ func TestUpstreamOutcomes(t *testing.T) {
 		}
 		if c.code != "" {
 			s := e.DNSStats()
-			if s.DNSErrors[c.code] != 1 || s.Unmatched != 0 || s.Total != 0 || e.DNSActivity()["192.168.0.2"].Filtered != 0 {
+			if s.DNSErrors[c.code] != 1 || s.Unmatched != 0 || s.Total != 0 {
 				t.Fatal(c.code, s)
 			}
 			logs := send(t, e, "logs", `{"category":"error"}`).(map[string]any)["items"].([]entry)
@@ -163,7 +163,16 @@ func TestCoreCountsWithoutClientHistory(t *testing.T) {
 	e.account(time.Now(), "10.0.0.1", "deny.test", true, decision{block: true}, "")
 	e.account(time.Now(), "10.0.0.1", "slow.test", true, decision{}, "TIMEOUT")
 	s := e.DNSStats()
-	if s.Total != 1 || s.Requests != 2 || s.DNSErrors["TIMEOUT"] != 1 || len(e.history) != 0 || len(e.log) != 0 {
+	if s.Total != 1 || s.Requests != 2 || s.DNSErrors["TIMEOUT"] != 1 || len(e.clientsSeen) != 0 || len(e.log) != 0 {
 		t.Fatal(s)
 	}
 }
+
+type clientWriter struct {
+	dns.ResponseWriter
+	from net.Addr
+	msg  *dns.Msg
+}
+
+func (w *clientWriter) RemoteAddr() net.Addr      { return w.from }
+func (w *clientWriter) WriteMsg(m *dns.Msg) error { w.msg = m; return nil }

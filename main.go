@@ -23,7 +23,7 @@ import (
 	"adshield/upstream"
 )
 
-const version = "4.0.0"
+const version = "4.0.1"
 
 func endpoint(v string, port uint16) string {
 	if v == "loopback" {
@@ -128,9 +128,22 @@ func serve(dir string, s settings, sig <-chan os.Signal) error {
 	if err = a.recoverSettings(); err != nil {
 		return err
 	}
+	if a.cfg.Resolver != nil {
+		if err = a.e.SetUpstream(a.cfg.Settings.Upstream); err != nil {
+			return err
+		}
+		if err = a.e.ConfigureResolver(a.cfg.Resolver.ResolverOptions); err != nil {
+			return err
+		}
+	}
+	if a.cfg.Protocols != nil {
+		if err = a.startProtocols(*a.cfg.Protocols); err != nil {
+			a.e.Log("error", "加密 DNS 未启动，请检查证书、私钥和监听占用")
+		}
+	}
+	defer a.encrypted.shutdown()
 	a.cpu = usage()
 	a.e.Configure(a.cfg.Settings.Trial, a.cfg.Settings.Limit)
-	a.e.SetAdvisor(a.advise)
 	pipe := os.NewFile(3, "update-request")
 	if pipe == nil {
 		return errors.New("缺少更新控制通道")

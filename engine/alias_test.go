@@ -2,7 +2,6 @@ package engine
 
 import (
 	"net"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,13 +33,13 @@ func TestAliasChainValidation(t *testing.T) {
 	p.Feeds = []feed{{Enabled: true, idx: makeIndex([]string{"ads.example.com", "tracker.example.net"})}}
 	p.reindex()
 	good := chainMessage(t, dns.TypeA, ip, strings.ToUpper(last), first)
-	d := p.aliasDecision(good, 1, clientRules{})
+	d := p.aliasDecision(good, 1)
 	if !d.block || !d.trusted || d.alias != "ads.example.com" {
 		t.Fatalf("missed out-of-order CNAME records: %+v", d)
 	}
 	for _, name := range []string{"store.example.org", "tracker.example.net", "ads.example.com"} {
 		p.White[name] = Rule{Domain: name, Enabled: true, Expires: 2}
-		if p.aliasDecision(good, 1, clientRules{}).block || !p.aliasDecision(good, 2, clientRules{}).block {
+		if p.aliasDecision(good, 1).block || !p.aliasDecision(good, 2).block {
 			t.Fatal("allow precedence/expiry", name)
 		}
 		delete(p.White, name)
@@ -54,29 +53,29 @@ func TestAliasChainValidation(t *testing.T) {
 		chainMessage(t, dns.TypeA, first, last, "ads.example.com. 60 IN A 198.18.0.82"),
 		chainMessage(t, dns.TypeAAAA, first, last, ip),
 	} {
-		if positiveAddress(m) || p.aliasDecision(m, 1, clientRules{}).block {
+		if positiveAddress(m) || p.aliasDecision(m, 1).block {
 			t.Fatal("invalid chain became evidence", m)
 		}
 	}
 	single := chainMessage(t, dns.TypeA, first, "tracker.example.net. 10 IN A 1.1.1.1")
-	if hit := p.aliasDecision(single, 1, clientRules{}); !hit.block || hit.trusted || hit.alias != "tracker.example.net" {
+	if hit := p.aliasDecision(single, 1); !hit.block || hit.trusted || hit.alias != "tracker.example.net" {
 		t.Fatal("single-source block must not become learned evidence", hit)
 	}
 	for _, m := range []*dns.Msg{
 		chainMessage(t, dns.TypeA, last, ip, "store.example.org. 10 IN A 1.1.1.1"), // disconnected
 		chainMessage(t, dns.TypeA, first, last, "ads.example.com. 10 IN CNAME login.example.net.", "login.example.net. 10 IN A 1.1.1.1"),
 	} {
-		if !positiveAddress(m) || p.aliasDecision(m, 1, clientRules{}).block {
+		if !positiveAddress(m) || p.aliasDecision(m, 1).block {
 			t.Fatal("blocked an exempt response", m)
 		}
 	}
 	good.Truncated = true
-	if p.aliasDecision(good, 1, clientRules{}).block {
+	if p.aliasDecision(good, 1).block {
 		t.Fatal("truncated response")
 	}
 	good.Truncated = false
 	good.Rcode = dns.RcodeNameError
-	if p.aliasDecision(good, 1, clientRules{}).block {
+	if p.aliasDecision(good, 1).block {
 		t.Fatal("NXDOMAIN")
 	}
 }
@@ -128,7 +127,7 @@ func TestAliasLoopback(t *testing.T) {
 	query(true)
 	deadline := time.Now().Add(time.Second)
 	for len(e.live.Load().Black) == 0 && time.Now().Before(deadline) {
-		e.flushLearned()
+		e.flushConfirmed()
 		time.Sleep(time.Millisecond)
 	}
 	p = e.live.Load()
@@ -145,22 +144,6 @@ func TestAliasLoopback(t *testing.T) {
 	query(false)
 	if len(e.live.Load().Black) != 0 {
 		t.Fatal("stale subscription evidence")
-	}
-}
-
-func TestAdviceRechecksRules(t *testing.T) {
-	e := fresh(t)
-	got := make(chan []string, 1)
-	e.SetAdvisor(func(names []string) string { got <- names; return "" })
-	send(t, e, "rule", `{"kind":"white","action":"add","domains":["ads.example.org"]}`)
-	e.advice <- []string{"ads.example.org", "ads.example.com", "ads.private.local"}
-	select {
-	case names := <-got:
-		if !slices.Equal(names, []string{"ads.example.com"}) {
-			t.Fatal(names)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("advisor timeout")
 	}
 }
 
@@ -201,8 +184,8 @@ func TestAliasLearnsVerifiedTargetOnly(t *testing.T) {
 	}
 	m := chainMessage(t, dns.TypeA, "store.example.org. 60 IN CNAME ads.example.com.", "ads.example.com. 60 IN A 8.8.8.8")
 	now := time.Now()
-	e.account(now, "127.0.0.1", "store.example.org", true, p.aliasDecision(m, now.Unix(), clientRules{}), "")
-	e.flushLearned()
+	e.account(now, "127.0.0.1", "store.example.org", true, p.aliasDecision(m, now.Unix()), "")
+	e.flushConfirmed()
 	p = e.live.Load()
 	if len(p.Black) != 1 || p.Black["ads.example.com"].Source != "subscription" || p.decide("store.example.org", 1).block {
 		t.Fatal("learned original or skipped target", p.Black)
@@ -210,75 +193,8 @@ func TestAliasLearnsVerifiedTargetOnly(t *testing.T) {
 	send(t, e, "rule", `{"kind":"black","action":"add","domains":["manual.example.org"]}`)
 	send(t, e, "subscription", `{"action":"delete","id":"source"}`)
 	p = e.live.Load()
-	if len(p.Black) != 1 || p.Black["manual.example.org"].Source != "manual" || p.aliasDecision(m, now.Unix(), clientRules{}).block {
+	if len(p.Black) != 1 || p.Black["manual.example.org"].Source != "manual" || p.aliasDecision(m, now.Unix()).block {
 		t.Fatal("stale learned rule or missing manual rule", p.Black)
-	}
-}
-
-func TestConditionalRefreshHints(t *testing.T) {
-	now := time.Now().Unix()
-	e := &Engine{limit: 100, progress: map[string]string{}, updates: make(chan string, 4), recent: map[string]observationStamp{}}
-	p := newPolicy()
-	p.Feeds = []feed{
-		{ID: "recent", Enabled: true, Updated: now - 1800, idx: new(index)},
-		{ID: "old", Enabled: true, Updated: now - 5*3600, idx: new(index)},
-		{ID: "off", Updated: now - 15*3600, idx: new(index)},
-	}
-	e.live.Store(p)
-	e.due()
-	if len(e.updates) != 0 {
-		t.Fatal("premature update")
-	}
-	e.capture(now, "192.168.1.21", "ads123.example.org", decision{})
-	if !e.refreshHint.Load() || len(e.learn) > 0 || len(e.updates) > 0 {
-		t.Fatal("unknown candidate triggered blocking or synchronous work")
-	}
-	e.low = true
-	e.due()
-	if len(e.updates) != 0 {
-		t.Fatal("ignored low-memory schedule")
-	}
-	e.low = false
-	if err := e.observation(request{Action: "mark"}); err != nil {
-		t.Fatal(err)
-	}
-	e.due()
-	if len(e.updates) != 1 || <-e.updates != "old" {
-		t.Fatal("failed to queue only eligible feed")
-	}
-	e.due()
-	if len(e.updates) != 0 {
-		t.Fatal("repeat hint")
-	}
-}
-
-func TestIndependentStrategyLimits(t *testing.T) {
-	e := fresh(t)
-	p := e.live.Load().clone()
-	p.Feeds = []feed{{ID: "one", Enabled: true, idx: makeIndex([]string{"adbroker.example.org", "adbroker.com"})}}
-	p.reindex()
-	e.live.Store(p)
-	if p.decide("adbroker.example.org", 1).trusted {
-		t.Fatal("unexpected built-in evidence")
-	}
-	e.SetPolicyData("recognition", []string{"adbroker"}, 0)
-	e.SetPolicyData("ai", nil, 1)
-	p = e.live.Load()
-	if !p.decide("adbroker.example.org", 1).trusted || p.decide("adbroker.com", 1).trusted || p.decide("adbroker.unlisted.org", 1).block {
-		t.Fatal("unverified evidence")
-	}
-	e.mu.Lock()
-	for _, n := range []string{"ads.example.com", "ads.example.org"} {
-		e.capture(time.Now().Unix(), "10.0.0.2", n, decision{})
-	}
-	size := len(e.observe.candidates)
-	e.mu.Unlock()
-	if size != 1 {
-		t.Fatal("model advice budget", size)
-	}
-	e.SetPolicyData("recognition", nil, 0)
-	if e.live.Load().decide("adbroker.example.org", 1).trusted {
-		t.Fatal("policy rollback failed")
 	}
 }
 
@@ -292,7 +208,7 @@ func TestReachableIntermediateAndAttribution(t *testing.T) {
 	const first = "store.example.org. 60 IN CNAME cdn.beacon.example.net."
 	for _, name := range []string{"ordinary.example.net", "exempt.example.net"} {
 		m := chainMessage(t, dns.TypeAAAA, first, "cdn.beacon.example.net. 60 IN CNAME "+name+".", name+". 60 IN AAAA 2606:4700:4700::1111")
-		d := p.aliasDecision(m, 1, clientRules{})
+		d := p.aliasDecision(m, 1)
 		if name == "exempt.example.net" {
 			if d.block {
 				t.Fatal("later exception lost")

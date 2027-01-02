@@ -42,43 +42,37 @@ type Engine struct {
 	required     atomic.Int32
 	serving      atomic.Int32
 	listenerLost chan struct{}
-	probeMu      sync.Mutex
-	probe        atomic.Pointer[diagnosticRequest]
 	listen       netip.AddrPort // guarded by tx
 	flightMu     sync.Mutex
 	flights      map[dns.Question]int
 	trial        atomic.Value
-	advisor      atomic.Value
 	pauses       atomic.Pointer[map[string]int64]
-	advice       chan []string
 	slots        chan struct{}
 	low          bool
 	ruleBudget   uint64
 	core         bool
 	// tx serializes configuration commits. The DNS path reads immutable
-	// snapshots and never waits on storage, downloads or model requests.
+	// snapshots and never waits on storage or downloads.
 	tx          sync.Mutex
 	live        atomic.Pointer[policy]
 	updates     chan string
-	refreshHint atomic.Bool
 	mu          sync.Mutex
 	stats       counters
-	observe     batch
-	learn       []learned
-	recent      map[string]observationStamp
 	log         []entry
 	next, limit int
 	progress    map[string]string
 	retries     map[string]retryState
-	history     map[string]*series
+	clientsSeen map[string]int64
+	confirmed   map[string]bool
+	window      map[int64]*metricBucket
+	rxCurrent   *float64
+	statsWrite  sync.Mutex
 	undo        map[string]ruleDelta
 }
 type policy struct {
-	Bypass        bypassList
-	upstream      string // The administrator owns this setting, never imported from policy backups.
-	labels        []string
-	aiLimit       int
-	Clients       map[string]clientRules `json:",omitempty"`
+	Protection    *Protection `json:"protection,omitempty"`
+	Tracking      *Tracking   `json:"tracking,omitempty"`
+	upstream      string      // The administrator owns this setting, never imported from policy backups.
 	Black         map[string]Rule
 	White         map[string]Rule
 	Feeds         []feed
@@ -88,8 +82,6 @@ type policy struct {
 	enabled       uint64
 	scopedFeeds   uint64
 
-	Auto    bool
-	Device  string
 	Updated int64
 }
 type Rule struct {
@@ -103,11 +95,11 @@ type Rule struct {
 	Batch      string `json:"batch"`
 }
 type request struct {
-	Kind, Action, Device, Period, Region, Old, Search, Category, Batch, ID, Name, URL string
-	Enabled, Subdomains, Auto, Confirm                                                bool
-	Count, Offset, Limit, Seconds                                                     int
-	Domains                                                                           []string
-	Expires                                                                           int64
+	Kind, Action, Device, Old, Search, Category, Batch, ID, Name, URL string
+	Enabled, Subdomains, Confirm                                      bool
+	Offset, Limit, Seconds                                            int
+	Domains                                                           []string
+	Expires                                                           int64
 }
 
 func token() string { var b [10]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -128,7 +120,7 @@ func parseUpstream(s string, listen netip.AddrPort) (string, error) {
 	return s, err
 }
 func newPolicy() *policy {
-	return &policy{Bypass: bypassList{[]string{}, []string{}}, Black: map[string]Rule{}, White: map[string]Rule{}, Auto: true, Feeds: defaults()}
+	return &policy{Black: map[string]Rule{}, White: map[string]Rule{}, Feeds: defaults()}
 }
 func New(dir, upstream string) (*Engine, error) {
 	return newEngine(dir, upstream, false)
@@ -147,7 +139,7 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	e := &Engine{cache: cache.New(), core: core, dir: dir, undo: map[string]ruleDelta{}, recent: map[string]observationStamp{}, limit: 1000, history: map[string]*series{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20), advice: make(chan []string, 2)}
+	e := &Engine{cache: cache.New(), core: core, dir: dir, undo: map[string]ruleDelta{}, limit: 1000, clientsSeen: map[string]int64{}, progress: map[string]string{}, retries: map[string]retryState{}, updates: make(chan string, 20)}
 	e.ruleBudget = detectBudget()
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		var kb uint64
@@ -165,12 +157,19 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	e.trial.Store("")
 	p := newPolicy()
 	if core {
-		p.Feeds, p.Auto = nil, false
+		p.Feeds = nil
 	} else if b, err := os.ReadFile(e.path("policy.json")); err == nil {
 		if err = json.Unmarshal(b, &p); err != nil {
 			return nil, err
 		}
 		if err = e.validate(p); err != nil {
+			return nil, err
+		}
+		normalized, marshalErr := json.Marshal(p)
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		if err = writeAtomic(e.path("policy.json"), normalized); err != nil {
 			return nil, err
 		}
 	} else if !os.IsNotExist(err) {
@@ -190,10 +189,9 @@ func newEngine(dir, upstream string, core bool) (*Engine, error) {
 	go e.govern()
 	if !core {
 		e.journal = newJournal(dir)
-		e.wg.Add(3)
-		go e.maintain()
+		e.wg.Add(2)
+		go e.persistTotals()
 		go e.refresh()
-		go e.analyze()
 	}
 	return e, nil
 }
@@ -230,7 +228,6 @@ func (e *Engine) SetUpstream(addr string) error {
 	e.live.Store(&p)
 	return nil
 }
-func (e *Engine) SetAdvisor(f func([]string) string) { e.advisor.Store(f) }
 func (e *Engine) Running() bool {
 	want := e.required.Load()
 	return want > 0 && e.serving.Load() == want
@@ -251,7 +248,7 @@ func (e *Engine) Close() {
 			e.routes.pool.Close()
 		}
 		e.routes.Unlock()
-		e.flushLearned()
+		e.flushConfirmed()
 		e.saveStats()
 		e.mu.Lock()
 		j := e.journal
@@ -272,7 +269,7 @@ func (e *Engine) Restore(b json.RawMessage) error {
 		return invalid
 	}
 	old := e.live.Load()
-	p.labels, p.aiLimit, p.local = old.labels, old.aiLimit, old.local
+	p.local = old.local
 	p.upstream = old.upstream
 	if err := e.validate(&p); err != nil {
 		return err
@@ -283,25 +280,23 @@ func (e *Engine) Restore(b json.RawMessage) error {
 	e.undo = map[string]ruleDelta{}
 	e.pauses.Store(&map[string]int64{})
 	e.mu.Lock()
-	e.observe = batch{}
-	e.learn = nil
-	e.recent = map[string]observationStamp{}
+	e.confirmed = nil
 	e.progress = map[string]string{}
 	clear(e.retries)
-	e.refreshHint.Store(false)
 	e.mu.Unlock()
 	e.due()
 	return nil
 }
 func (e *Engine) validate(p *policy) error {
-	if p == nil || !validClients(p.Clients) || p.Black == nil || p.White == nil || !validIP(p.Device) || len(p.Black)+len(p.White) > 50000 || len(p.Feeds) > 16 {
+	if p == nil || p.Black == nil || p.White == nil || len(p.Black)+len(p.White) > 50000 || len(p.Feeds) > 16 {
 		return invalid
 	}
-	bypass, err := p.Bypass.normalize()
-	if err != nil {
+	if err := p.Protection.prepare(); err != nil {
 		return err
 	}
-	p.Bypass = bypass
+	if err := p.Tracking.prepare(); err != nil {
+		return err
+	}
 	for _, m := range []map[string]Rule{p.Black, p.White} {
 		for name, r := range m {
 			if name == "" || name != r.Domain || host(name) != name || r.Batch == "" || len(r.Batch) > 64 || strings.ContainsAny(r.Batch, "\r\n\x00") || (r.Source != "manual" && r.Source != "subscription" && r.Source != "protected") || r.Source != "manual" && r.Subdomains {
@@ -388,7 +383,15 @@ func (e *Engine) commit(p *policy) error {
 	if err = writeAtomic(e.path("policy.json"), b); err != nil {
 		return err
 	}
+	old := e.live.Load().tracking()
+	e.mu.Lock()
 	e.live.Store(p)
+	if next := p.tracking(); p.Tracking != nil && next != old {
+		e.pruneLogs(time.Now().Unix(), next.Anonymize != old.Anonymize)
+		e.window = nil
+		clear(e.clientsSeen)
+	}
+	e.mu.Unlock()
 	return nil
 }
 func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
@@ -397,10 +400,10 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		return nil, invalid
 	}
 	switch op {
-	case "bypass":
-		return e.editBypass(r.Action, data)
-	case "clientRules":
-		return e.editClient(r, data)
+	case "protection":
+		return e.protectionAction(data)
+	case "telemetry":
+		return e.telemetry(r.Action, data)
 	case "rules":
 		return e.rules(r)
 	case "rule":
@@ -422,10 +425,6 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		return struct{}{}, e.pause(r)
 	case "stats":
 		return e.summary(), nil
-	case "trend":
-		return e.trend(r)
-	case "observe":
-		return struct{}{}, e.observation(r)
 	case "logs":
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -434,14 +433,6 @@ func (e *Engine) Action(op string, data json.RawMessage) (any, error) {
 		e.mu.Lock()
 		e.log = nil
 		e.next = 0
-		e.mu.Unlock()
-	case "browserHit":
-		if r.Count < 1 || r.Count > 100000 || !validIP(r.Device) {
-			return nil, invalid
-		}
-		e.mu.Lock()
-		e.stats.Browser += uint64(r.Count)
-		e.record(time.Now().Unix(), r.Device, "unknown", 0, r.Count, 0)
 		e.mu.Unlock()
 	default:
 		return nil, invalid
@@ -612,7 +603,7 @@ func (e *Engine) change(r request) error {
 	return nil
 }
 
-// A temporary pause bypasses filtering and observation only. It never drops a
+// A temporary pause bypasses filtering only. It never drops a
 // client or changes DNS/DHCP. It expires on its own and resets on restart.
 func (e *Engine) activePauses(now int64) map[string]int64 {
 	out := maps.Clone(*e.pauses.Load())
@@ -660,25 +651,4 @@ func (e *Engine) filterClient(ip string, loopback bool, now int64) bool {
 	}
 	p := *e.pauses.Load()
 	return p["all"] <= now && p[ip] <= now
-}
-
-// SetPolicyData applies signed, bounded data only. It never enables a model
-// or adds a domain to a list. The existing subscription must still match.
-func (e *Engine) SetPolicyData(kind string, labels []string, limit int) {
-	e.tx.Lock()
-	defer e.tx.Unlock()
-	p := e.live.Load().clone()
-	switch kind {
-	case "recognition":
-		p.labels = slices.Clone(labels)
-		p.refreshMembership()
-	case "ai":
-		if limit < 0 || limit > 32 {
-			return
-		}
-		p.aiLimit = limit
-	default:
-		return
-	}
-	e.live.Store(p)
 }
