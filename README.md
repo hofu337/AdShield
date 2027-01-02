@@ -2,7 +2,7 @@
 
 面向 Linux ARM64 的独立 DNS 过滤服务，包含控制台、规则订阅、全局黑白名单、查询日志和确认式在线升级。
 
-**4.0.1 当前处于开发分支验收阶段。** 正式版本在 Pull Request 经确认合并后发布。下载时请核对发行版名称、架构和 SHA-256。
+**当前版本为 4.0.1。** 下载时请核对发行版名称、架构和 SHA-256。
 
 [正式发行版与安装包](https://github.com/hofu337/AdShield/releases) · [接入说明](docs/network.md) · [验证记录与限制](docs/verification.md) · [源码与第三方许可](docs/sources.md)
 
@@ -10,7 +10,7 @@
 
 ARM64 OpenWrt / iStoreOS 使用独立 .run 安装包，需要 SSH 管理员权限及兼容的 procd 环境。安装只部署 AdShield 程序、独立配置、服务账号和启动项。设备需要有效根证书，下载工具、sha256sum、ubus、jsonfilter 及基础服务工具应已可用。
 
-从正式发行版下载对应的 .run 和 SHA256SUMS。下面命令用于正式发布后的 4.0.1。
+从正式发行版下载对应的 .run 和 SHA256SUMS。下面命令用于 4.0.1。
 
     version=4.0.1
     base="https://github.com/hofu337/AdShield/releases/download/$version"
@@ -51,7 +51,20 @@ DHCP 页面检测本机监听并导出 Kea DHCPv4 配置。Kea 是独立依赖�
 
 命令行升级使用正式版独立归档及对应校验文件。
 
-    adshield -upgrade 4.0.1 -archive ./adshield-4.0.1-linux-arm64.tar.gz -sums ./SHA256SUMS
+已安装的 OpenWrt 实例应先停用服务，使用服务账号模式升级，再启动并等待最终进程健康。
+
+    /etc/init.d/adshield stop
+    upgrade_result=0
+    adshield -service -upgrade 4.0.1 -archive ./adshield-4.0.1-linux-arm64.tar.gz -sums ./SHA256SUMS || upgrade_result=$?
+    /etc/init.d/adshield start
+    for attempt in $(seq 1 60); do
+        adshield -health && break
+        sleep 2
+    done
+    adshield -health
+    test "$upgrade_result" -eq 0
+
+普通 Linux 的独立目录实例使用对应的数据目录参数及管理员自己的守护方式。
 
 升级前请保留整个配置目录与已有 .bak。升级保留配置、订阅选择、黑白名单和密码。控制台备份用于服务偏好及过滤策略，证书、私钥和其他配置文件应随整个配置目录另行备份。
 
